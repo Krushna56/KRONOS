@@ -1,32 +1,22 @@
 """
 LLM Service — Gemini AI Integration
 Provides a unified async interface for generating AI responses.
-Uses Google Gemini (primary) with graceful fallback logging.
+Uses Google Gemini REST API via httpx (no deprecated SDK) with graceful fallback logging.
 """
 
 import os
 import logging
 from typing import Optional
+import httpx
 
 logger = logging.getLogger(__name__)
-
-# ── Gemini SDK lazy import ──────────────────────────────────────────────────
-_GEMINI_AVAILABLE = False
-try:
-    import google.generativeai as genai
-    _GEMINI_AVAILABLE = True
-except ImportError:
-    logger.warning(
-        "[LLMService] 'google-generativeai' not installed. "
-        "Run: pip install google-generativeai"
-    )
 
 
 class LLMService:
     """
-    Async LLM service backed by Google Gemini Flash.
+    Async LLM service backed by Google Gemini Flash REST API.
 
-    Model: gemini-2.0-flash (fast, low-cost, high quality)
+    Model: gemini-flash-lite-latest (fast, low-cost, high quality)
     Fallback: Returns a polite error string if the API is unavailable.
     """
 
@@ -42,18 +32,11 @@ class LLMService:
                 self.api_key = settings.GEMINI_API_KEY or os.getenv("GEMINI_API_KEY", "")
             except Exception:
                 self.api_key = os.getenv("GEMINI_API_KEY", "")
-        self._model = None
+        self.api_key = (self.api_key or "").strip()
 
-        if _GEMINI_AVAILABLE and self.api_key:
-            try:
-                genai.configure(api_key=self.api_key)
-                self._model = genai.GenerativeModel(self.MODEL_NAME)
-                logger.info(
-                    f"[LLMService] Gemini '{self.MODEL_NAME}' initialized."
-                )
-            except Exception as e:
-                logger.error(f"[LLMService] Failed to initialize Gemini model: {e}")
-        elif not self.api_key:
+        if self.api_key:
+            logger.info(f"[LLMService] Gemini '{self.MODEL_NAME}' initialized (REST).")
+        else:
             logger.warning(
                 "[LLMService] GEMINI_API_KEY not set — LLM will return fallback responses."
             )
@@ -77,39 +60,44 @@ class LLMService:
         Returns:
             AI-generated response string.
         """
-        if not self._model:
-            logger.warning("[LLMService] No model available — returning fallback.")
+        if not self.api_key:
+            logger.warning("[LLMService] No API key available — returning fallback.")
             return (
                 "I'm currently unable to process that request. "
                 "Please ensure the GEMINI_API_KEY is configured."
             )
 
+        url = (
+            f"https://generativelanguage.googleapis.com/v1beta/models/"
+            f"{self.MODEL_NAME}:generateContent?key={self.api_key}"
+        )
+        payload = {
+            "contents": [{"role": "user", "parts": [{"text": prompt}]}],
+            "generationConfig": {
+                "temperature": temperature,
+                "maxOutputTokens": max_tokens,
+            },
+        }
+        if system_prompt:
+            payload["systemInstruction"] = {"parts": [{"text": system_prompt}]}
+
         try:
-            # Build the full prompt: system + user
-            full_prompt = ""
-            if system_prompt:
-                full_prompt = f"{system_prompt}\n\n---\n\n"
-            full_prompt += prompt
+            async with httpx.AsyncClient(timeout=10.0) as client:
+                resp = await client.post(url, json=payload)
+                resp.raise_for_status()
+                data = resp.json()
 
-            generation_config = genai.types.GenerationConfig(
-                temperature=temperature,
-                max_output_tokens=max_tokens,
+            parts = (
+                data.get("candidates", [{}])[0]
+                .get("content", {})
+                .get("parts", [{}])
             )
-
-            # Gemini async API
-            response = await self._model.generate_content_async(
-                full_prompt,
-                generation_config=generation_config,
-            )
-
-            text = response.text.strip() if response.text else ""
+            text = (parts[0].get("text", "") if parts else "").strip()
             if not text:
                 logger.warning("[LLMService] Gemini returned empty response.")
                 return "I didn't have a response for that. Could you rephrase?"
 
-            logger.info(
-                f"[LLMService] Generated {len(text)} chars via Gemini."
-            )
+            logger.info(f"[LLMService] Generated {len(text)} chars via Gemini.")
             return text
 
         except Exception as e:

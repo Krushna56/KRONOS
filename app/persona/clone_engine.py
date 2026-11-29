@@ -145,52 +145,65 @@ class CloneEngine:
 
     async def _call_gemini(self, system: str, user: str, api_key: str) -> Optional[str]:
         try:
-            import google.generativeai as genai
-            genai.configure(api_key=api_key)
-
-            # Format multi-turn history cleanly for Gemini Chat
-            history = []
+            # Format multi-turn history cleanly for Gemini REST API
+            contents = []
             for h in self._history[-6:-1]:
                 role = "model" if h.get("role") in ("model", "assistant") else "user"
                 content = (h.get("content") or "").strip()
                 if not content:
                     continue
-                if history and history[-1]["role"] == role:
+                if contents and contents[-1]["role"] == role:
                     continue
-                history.append({"role": role, "parts": [content]})
+                contents.append({"role": role, "parts": [{"text": content}]})
 
             # First role in history must be 'user' for Gemini API
-            if history and history[0]["role"] != "user":
-                history = history[1:]
+            if contents and contents[0]["role"] != "user":
+                contents = contents[1:]
+            if contents and contents[-1]["role"] == "user":
+                contents.pop()
+            contents.append({"role": "user", "parts": [{"text": user}]})
+
+            payload = {
+                "systemInstruction": {"parts": [{"text": system}]},
+                "contents": contents,
+                "generationConfig": {
+                    "temperature": 0.85,
+                    "maxOutputTokens": 2048,
+                    "topP": 0.9,
+                },
+            }
 
             models_to_try = [
                 "gemini-flash-lite-latest",
                 "gemini-3.1-flash-lite",
                 "gemini-3.5-flash-lite",
-                "gemini-3.6-flash"
+                "gemini-3.6-flash",
             ]
-            for model_name in models_to_try:
-                try:
-                    model = genai.GenerativeModel(
-                        model_name=model_name,
-                        system_instruction=system,
-                        generation_config=genai.types.GenerationConfig(
-                            temperature=0.85,
-                            max_output_tokens=2048,
-                            top_p=0.9
-                        )
+            async with httpx.AsyncClient(timeout=6.0) as client:
+                for model_name in models_to_try:
+                    url = (
+                        f"https://generativelanguage.googleapis.com/v1beta/models/"
+                        f"{model_name}:generateContent?key={api_key}"
                     )
-
-                    import asyncio
-                    chat = model.start_chat(history=history)
-                    response = await asyncio.wait_for(chat.send_message_async(user), timeout=6.0)
-                    if response and response.text:
-                        return response.text.strip()
-                except Exception as ex:
-                    logger.warning(f"Gemini model {model_name} failed: {ex}")
-                    continue
+                    try:
+                        resp = await client.post(url, json=payload)
+                        if resp.status_code == 200:
+                            data = resp.json()
+                            parts = (
+                                data.get("candidates", [{}])[0]
+                                .get("content", {})
+                                .get("parts", [{}])
+                            )
+                            text = (parts[0].get("text", "") if parts else "").strip()
+                            if text:
+                                return text
+                        else:
+                            logger.warning(f"Gemini model {model_name} HTTP {resp.status_code}")
+                    except Exception as ex:
+                        logger.warning(f"Gemini model {model_name} failed: {ex}")
+                        continue
         except Exception as e:
-            logger.warning(f"Gemini SDK call failed: {e}")
+            logger.warning(f"Gemini REST call failed: {e}")
         return None
 
     async def _call_groq(self, system: str, user: str, api_key: str) -> Optional[str]:
