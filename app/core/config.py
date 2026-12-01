@@ -27,7 +27,6 @@ class Settings(BaseSettings):
 
     # Platform Agent Credentials (optional)
     DISCORD_BOT_TOKEN: str = ""
-    TELEGRAM_BOT_TOKEN: str = ""
     GMAIL_TOKEN_JSON: str = ""
     GMAIL_CREDENTIALS_JSON: str = ""
     LINKEDIN_ACCESS_TOKEN: str = ""

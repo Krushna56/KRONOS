@@ -60,7 +60,6 @@ from app.websocket.manager import manager as ws_manager
 # Agent framework
 from app.core.dependencies import manager as agent_manager
 from app.agents.platforms.discord.agent import DiscordAgent
-from app.agents.platforms.telegram.agent import TelegramAgent
 from app.agents.platforms.gmail.agent import GmailAgent
 from app.agents.platforms.linkedin.agent import LinkedInAgent
 
@@ -69,7 +68,6 @@ from app.tasks.runtime import ai_runtime
 
 
 agent_manager.add(DiscordAgent("discord"))
-agent_manager.add(TelegramAgent("telegram"))
 agent_manager.add(GmailAgent("gmail"))
 agent_manager.add(LinkedInAgent("linkedin"))
 

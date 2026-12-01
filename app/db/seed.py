@@ -1,7 +1,7 @@
 """
 Seed script - Module 5
 
-Populates the database with the default platforms (Discord, Telegram, Gmail, LinkedIn)
+Populates the database with the default platforms (Discord, Gmail, LinkedIn)
 and prints a verification summary.
 
 Run with: python -m app.db.seed
@@ -16,7 +16,7 @@ from app.models.platform import Platform
 from app.core.logger import logger
 
 
-PLATFORMS = ["discord", "telegram", "gmail", "linkedin"]
+PLATFORMS = ["discord", "gmail", "linkedin"]
 
 
 async def seed_platforms(db: AsyncSession) -> None:

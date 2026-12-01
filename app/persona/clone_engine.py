@@ -299,8 +299,8 @@ class CloneEngine:
         if any(w in q for w in ["free hai", "busy", "free ho", "available"]):
             return "My processing cycles are fully dedicated to your directives, sir. What task shall we address?"
 
-        if any(w in q for w in ["message", "mail", "discord", "telegram", "email", "unread"]):
-            return "All communication conduits (Gmail, Telegram, Discord) are synchronized, sir. No critical emergencies detected."
+        if any(w in q for w in ["message", "mail", "discord", "linkedin", "email", "unread"]):
+            return "All communication conduits (Gmail, Discord, LinkedIn) are synchronized, sir. No critical emergencies detected."
 
         # Calendar & Today's plans
         if any(w in q for w in ["calendar", "calender", "schedule", "plan", "plans", "meeting", "meetings", "aaj kya hai", "aaj kya karna"]):
