@@ -304,7 +304,10 @@ async def ask_clone_stream(request: AskRequest):
             logger.warning(f"Failed to fetch Gmail context for stream: {e}")
 
         if gemini_key:
+            from app.services.conversation_memory import conversation_memory
+
             system = clone_engine.profile.to_system_prompt_directive()
+            system += "\n" + conversation_memory.build_memory_directive(request.message)
             if request.channel == "call":
                 system += "\n[CALL SCENARIO]: Be very brief and conversational."
             if calendar_context:
@@ -313,7 +316,7 @@ async def ask_clone_stream(request: AskRequest):
                 system += f"\n{gmail_context}"
             payload = {
                 "systemInstruction": {"parts": [{"text": system}]},
-                "contents": [{"role": "user", "parts": [{"text": request.message}]}],
+                "contents": conversation_memory.build_gemini_contents(request.message),
                 "generationConfig": {"temperature": 0.8, "maxOutputTokens": 2048}
             }
             models_to_try = [
@@ -349,7 +352,11 @@ async def ask_clone_stream(request: AskRequest):
                                                 yield f"data: {json.dumps({'token': token, 'done': False})}\n\n"
                                         except Exception:
                                             pass
-                                logger.info(f"ðŸ¤– [STREAM COMPLETED] [{model_name}]: \"{buffer.strip()}\"")
+                                final_text = buffer.strip()
+                                if final_text:
+                                    conversation_memory.add_turn("user", request.message, channel=request.channel or "voice")
+                                    conversation_memory.add_turn("model", final_text, channel=request.channel or "voice")
+                                logger.info(f"🤖 [STREAM COMPLETED] [{model_name}]: \"{final_text}\"")
                                 yield f"data: {json.dumps({'token': '', 'done': True})}\n\n"
                                 streamed = True
                                 break

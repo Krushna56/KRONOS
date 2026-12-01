@@ -8,3 +8,4 @@ __pycache__/
 Credintials.json
 gmail_credentials.json
 gmail_token.json
+data/

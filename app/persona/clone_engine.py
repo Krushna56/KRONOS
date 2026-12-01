@@ -13,6 +13,7 @@ import httpx
 
 from app.persona.style_profile import StyleProfile
 from app.persona.tone_analyzer import ToneAnalyzer
+from app.services.conversation_memory import conversation_memory
 
 logger = logging.getLogger(__name__)
 
@@ -25,13 +26,13 @@ class CloneEngine:
 
     def __init__(self, profile: Optional[StyleProfile] = None):
         self.profile = profile or StyleProfile()
-        # Conversation memory for context-aware replies (last 20 turns)
-        self._history: List[Dict[str, str]] = []
+        # Persistent 20-turn sliding context window + archive
+        self._memory = conversation_memory
+        self._history: List[Dict[str, str]] = self._memory.recent
 
-    def _add_to_history(self, role: str, content: str) -> None:
-        self._history.append({"role": role, "content": content})
-        if len(self._history) > 20:
-            self._history = self._history[-20:]
+    def _add_to_history(self, role: str, content: str, channel: str = "chat") -> None:
+        self._memory.add_turn(role, content, channel=channel)
+        self._history = self._memory.recent
 
     def update_profile_from_history(self, messages: List[str]) -> None:
         """Recalibrate persona profile using latest messages."""
@@ -106,21 +107,25 @@ class CloneEngine:
         except Exception as ex:
             logger.warning(f"Failed to fetch Gmail context: {ex}")
 
-        user_prompt = f"Inbound query from {caller_name or 'Friend'}: \"{incoming_message}\""
+        # Inject persistent memory + context window directive
+        system_prompt += "\n" + self._memory.build_memory_directive(incoming_message)
+
+        speaker_label = caller_name or (
+            f"{self.profile.user_name} (Sir)" if channel in ("voice", "chat") else "Contact"
+        )
+        user_prompt = f"Message from {speaker_label}: \"{incoming_message}\""
         if context:
-            user_prompt += f"\nPrevious Context: {context}"
+            user_prompt += f"\nLive Context:\n{context}"
 
-        # Save user message to history
-        self._add_to_history("user", incoming_message)
-
-        # 1. Try Gemini (Free & High Speed) — with conversation history
+        # 1. Try Gemini (Free & High Speed) — with full persistent context window
         from app.core.config import settings
         gemini_api_key = (getattr(settings, "GEMINI_API_KEY", "") or os.getenv("GEMINI_API_KEY", "")).strip()
         if gemini_api_key:
             try:
                 reply = await self._call_gemini(system_prompt, user_prompt, gemini_api_key)
                 if reply:
-                    self._add_to_history("model", reply)
+                    self._add_to_history("user", incoming_message, channel=channel)
+                    self._add_to_history("model", reply, channel=channel)
                     return reply
             except Exception as e:
                 logger.warning(f"Gemini LLM call failed: {e}")
@@ -131,7 +136,8 @@ class CloneEngine:
             try:
                 reply = await self._call_groq(system_prompt, user_prompt, groq_api_key)
                 if reply:
-                    self._add_to_history("assistant", reply)
+                    self._add_to_history("user", incoming_message, channel=channel)
+                    self._add_to_history("assistant", reply, channel=channel)
                     return reply
             except Exception as e:
                 logger.warning(f"Groq LLM call failed: {e}")
@@ -142,35 +148,22 @@ class CloneEngine:
             try:
                 reply = await self._call_openai(system_prompt, user_prompt, openai_key)
                 if reply:
-                    self._add_to_history("assistant", reply)
+                    self._add_to_history("user", incoming_message, channel=channel)
+                    self._add_to_history("assistant", reply, channel=channel)
                     return reply
             except Exception as e:
                 logger.warning(f"OpenAI LLM call failed: {e}")
 
         # 4. Rich, dynamic contextual fallback in Krushna's exact tone
         reply = self._conversational_fallback(incoming_message, channel)
-        self._add_to_history("model", reply)
+        self._add_to_history("user", incoming_message, channel=channel)
+        self._add_to_history("model", reply, channel=channel)
         return reply
 
     async def _call_gemini(self, system: str, user: str, api_key: str) -> Optional[str]:
         try:
-            # Format multi-turn history cleanly for Gemini REST API
-            contents = []
-            for h in self._history[-6:-1]:
-                role = "model" if h.get("role") in ("model", "assistant") else "user"
-                content = (h.get("content") or "").strip()
-                if not content:
-                    continue
-                if contents and contents[-1]["role"] == role:
-                    continue
-                contents.append({"role": role, "parts": [{"text": content}]})
-
-            # First role in history must be 'user' for Gemini API
-            if contents and contents[0]["role"] != "user":
-                contents = contents[1:]
-            if contents and contents[-1]["role"] == "user":
-                contents.pop()
-            contents.append({"role": "user", "parts": [{"text": user}]})
+            # Build full 20-turn sliding context window + current message
+            contents = self._memory.build_gemini_contents(user)
 
             payload = {
                 "systemInstruction": {"parts": [{"text": system}]},
