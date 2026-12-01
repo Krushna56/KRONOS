@@ -293,12 +293,24 @@ async def ask_clone_stream(request: AskRequest):
             except Exception as e:
                 logger.warning(f"Failed to fetch calendar context for stream: {e}")
 
+        # Check Gmail/email intent for stream as well
+        gmail_context = ""
+        try:
+            from app.services.gmail_service import is_email_intent, fetch_inbox_summary
+            if is_email_intent(request.message):
+                gmail_summary = await fetch_inbox_summary(request.message)
+                gmail_context = f"\n[LIVE GMAIL INBOX RESULTS]:\n{gmail_summary}\nAnswer the user directly using these exact live emails from their Gmail inbox."
+        except Exception as e:
+            logger.warning(f"Failed to fetch Gmail context for stream: {e}")
+
         if gemini_key:
             system = clone_engine.profile.to_system_prompt_directive()
             if request.channel == "call":
                 system += "\n[CALL SCENARIO]: Be very brief and conversational."
             if calendar_context:
                 system += f"\n{calendar_context}"
+            if gmail_context:
+                system += f"\n{gmail_context}"
             payload = {
                 "systemInstruction": {"parts": [{"text": system}]},
                 "contents": [{"role": "user", "parts": [{"text": request.message}]}],

@@ -97,6 +97,15 @@ class CloneEngine:
             except Exception as ex:
                 logger.warning(f"Failed to fetch calendar context: {ex}")
 
+        # Check for Gmail/email intents
+        try:
+            from app.services.gmail_service import is_email_intent, fetch_inbox_summary
+            if is_email_intent(incoming_message):
+                gmail_summary = await fetch_inbox_summary(incoming_message)
+                context = f"[LIVE GMAIL INBOX RESULTS]:\n{gmail_summary}\n" + (context or "")
+        except Exception as ex:
+            logger.warning(f"Failed to fetch Gmail context: {ex}")
+
         user_prompt = f"Inbound query from {caller_name or 'Friend'}: \"{incoming_message}\""
         if context:
             user_prompt += f"\nPrevious Context: {context}"
