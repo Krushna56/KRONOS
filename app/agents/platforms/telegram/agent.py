@@ -36,8 +36,8 @@ class TelegramAgent(BaseAgent):
 
     async def connect(self):
         """Initialize the Telegram bot and start long polling in background."""
-        token = getattr(settings, "TELEGRAM_BOT_TOKEN", None)
-        if not token:
+        token = (getattr(settings, "TELEGRAM_BOT_TOKEN", None) or "").strip()
+        if not token or token.startswith("your_"):
             logger.warning(
                 "[TelegramAgent] TELEGRAM_BOT_TOKEN not set in .env — "
                 "agent will be registered but inactive."

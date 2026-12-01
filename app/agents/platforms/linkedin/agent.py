@@ -52,8 +52,8 @@ class LinkedInAgent(BaseAgent):
 
     async def connect(self):
         """Validate the LinkedIn access token and start polling."""
-        token = getattr(settings, "LINKEDIN_ACCESS_TOKEN", None)
-        if not token:
+        token = (getattr(settings, "LINKEDIN_ACCESS_TOKEN", None) or "").strip()
+        if not token or token.startswith("your_"):
             logger.warning(
                 "[LinkedInAgent] LINKEDIN_ACCESS_TOKEN not set in .env — "
                 "agent will be registered but inactive."

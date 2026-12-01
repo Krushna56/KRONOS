@@ -38,8 +38,8 @@ class DiscordAgent(BaseAgent):
 
     async def connect(self):
         """Start the Discord bot in a background asyncio task."""
-        token = getattr(settings, "DISCORD_BOT_TOKEN", None)
-        if not token:
+        token = (getattr(settings, "DISCORD_BOT_TOKEN", None) or "").strip()
+        if not token or token.startswith("your_"):
             logger.warning(
                 "[DiscordAgent] DISCORD_BOT_TOKEN not set in .env — "
                 "agent will be registered but inactive."
