@@ -98,14 +98,19 @@ class CloneEngine:
             except Exception as ex:
                 logger.warning(f"Failed to fetch calendar context: {ex}")
 
-        # Check for Gmail/email intents
+        # Check for Gmail send-email or read-inbox intents
         try:
-            from app.services.gmail_service import is_email_intent, fetch_inbox_summary
+            from app.services.gmail_service import is_email_intent, fetch_inbox_summary, try_handle_send_email
+            send_reply = await try_handle_send_email(incoming_message)
+            if send_reply:
+                self._add_to_history("user", incoming_message, channel=channel)
+                self._add_to_history("model", send_reply, channel=channel)
+                return send_reply
             if is_email_intent(incoming_message):
                 gmail_summary = await fetch_inbox_summary(incoming_message)
                 context = f"[LIVE GMAIL INBOX RESULTS]:\n{gmail_summary}\n" + (context or "")
         except Exception as ex:
-            logger.warning(f"Failed to fetch Gmail context: {ex}")
+            logger.warning(f"Failed to handle Gmail intent: {ex}")
 
         # Inject persistent memory + context window directive
         system_prompt += "\n" + self._memory.build_memory_directive(incoming_message)

@@ -31,6 +31,13 @@ class Settings(BaseSettings):
     GMAIL_CREDENTIALS_JSON: str = ""
     LINKEDIN_ACCESS_TOKEN: str = ""
 
+    # Outbound Email (SMTP — falls back to authenticated Gmail API if unset)
+    SMTP_HOST: str = "smtp.gmail.com"
+    SMTP_PORT: int = 587
+    SMTP_USER: str = ""
+    SMTP_PASSWORD: str = ""
+    SMTP_FROM_NAME: str = "Krushna (via KRONOS)"
+
     # Google Calendar
     GOOGLE_CALENDAR_CREDENTIALS_JSON: str = "Credintials.json"
     GOOGLE_CALENDAR_TOKEN_JSON: str = "calendar_token.json"

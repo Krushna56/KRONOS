@@ -276,7 +276,24 @@ async def ask_clone_stream(request: AskRequest):
         import os, httpx
         streamed = False
         from app.core.config import settings
+        from app.services.conversation_memory import conversation_memory
         gemini_key = (getattr(settings, "GEMINI_API_KEY", "") or os.getenv("GEMINI_API_KEY", "")).strip()
+
+        # Check send-email action intent first
+        try:
+            from app.services.gmail_service import try_handle_send_email
+            send_reply = await try_handle_send_email(request.message)
+            if send_reply:
+                conversation_memory.add_turn("user", request.message, channel=request.channel or "voice")
+                conversation_memory.add_turn("model", send_reply, channel=request.channel or "voice")
+                words = send_reply.split(" ")
+                for i, word in enumerate(words):
+                    token = word + (" " if i < len(words) - 1 else "")
+                    yield f"data: {json.dumps({'token': token, 'done': False})}\n\n"
+                yield f"data: {json.dumps({'token': '', 'done': True})}\n\n"
+                return
+        except Exception as e:
+            logger.warning(f"Failed to handle send-email in stream: {e}")
 
         # Check calendar intent for stream as well
         calendar_keywords = [
@@ -304,8 +321,6 @@ async def ask_clone_stream(request: AskRequest):
             logger.warning(f"Failed to fetch Gmail context for stream: {e}")
 
         if gemini_key:
-            from app.services.conversation_memory import conversation_memory
-
             system = clone_engine.profile.to_system_prompt_directive()
             system += "\n" + conversation_memory.build_memory_directive(request.message)
             if request.channel == "call":
@@ -383,6 +398,22 @@ async def ask_clone_stream(request: AskRequest):
         media_type="text/event-stream",
         headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"}
     )
+
+
+class SendEmailRequest(BaseModel):
+    to: str
+    subject: str
+    body: str
+
+
+@router.post("/send-email")
+async def direct_send_email(req: SendEmailRequest):
+    """Send an email directly via configured SMTP or Gmail API fallback."""
+    from app.services.gmail_service import send_email
+    try:
+        return await send_email(req.to.strip(), req.subject.strip(), req.body.strip())
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=str(e))
 
 
 

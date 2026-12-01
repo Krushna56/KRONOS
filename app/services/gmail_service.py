@@ -5,8 +5,15 @@ authenticated Gmail inbox in real time when asked about emails.
 """
 
 import asyncio
+import base64
+import json
 import os
-from typing import Optional
+import re
+import smtplib
+from email.mime.text import MIMEText
+from typing import Dict, Optional
+
+import httpx
 
 from app.core.config import settings
 from app.core.logger import logger
@@ -14,6 +21,10 @@ from app.core.logger import logger
 EMAIL_KEYWORDS = (
     "email", "e-mail", "mail", "mails", "gmail", "inbox", "unread",
     "interview", "recruiter", "offer letter", "job mail", "message aaya",
+)
+
+SEND_ACTION_KEYWORDS = (
+    "send", "bhejo", "bhej", "bhejdo", "bhej do", "forward", "reply to", "write an email", "compose"
 )
 
 SCOPES = [
@@ -120,3 +131,160 @@ async def fetch_inbox_summary(user_message: str, max_results: int = 8) -> str:
     except Exception as e:
         logger.warning(f"[GmailService] Failed to fetch inbox summary: {e}")
         return f"Unable to read Gmail inbox right now: {e}"
+
+
+def is_send_email_intent(message: str) -> bool:
+    """Return True when the user is explicitly asking KRONOS to send an email."""
+    q = (message or "").lower()
+    has_email_word = any(w in q for w in ("email", "e-mail", "mail", "gmail"))
+    has_send_word = any(w in q for w in SEND_ACTION_KEYWORDS)
+    has_address = bool(re.search(r"[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}", message or ""))
+    return has_send_word and (has_email_word or has_address)
+
+
+def _send_via_smtp_sync(to_email: str, subject: str, body: str) -> Dict[str, str]:
+    """Send an email using configured SMTP server (e.g. smtp.gmail.com:587)."""
+    host = (getattr(settings, "SMTP_HOST", "") or "smtp.gmail.com").strip()
+    port = int(getattr(settings, "SMTP_PORT", 587) or 587)
+    user = (getattr(settings, "SMTP_USER", "") or "").strip()
+    password = (getattr(settings, "SMTP_PASSWORD", "") or "").strip()
+    from_name = (getattr(settings, "SMTP_FROM_NAME", "") or "KRONOS").strip()
+
+    msg = MIMEText(body, "plain", "utf-8")
+    msg["Subject"] = subject
+    msg["From"] = f"{from_name} <{user}>"
+    msg["To"] = to_email
+
+    with smtplib.SMTP(host, port, timeout=15) as server:
+        server.ehlo()
+        server.starttls()
+        server.ehlo()
+        server.login(user, password)
+        server.sendmail(user, [to_email], msg.as_string())
+
+    return {"status": "sent", "transport": f"SMTP ({host}:{port})", "to": to_email, "subject": subject}
+
+
+def _send_via_gmail_api_sync(to_email: str, subject: str, body: str) -> Dict[str, str]:
+    """Fallback: send email using the already-authenticated Gmail OAuth2 API."""
+    service = _get_gmail_service()
+    if service is None:
+        raise RuntimeError(
+            "Neither SMTP credentials nor Gmail OAuth token are configured."
+        )
+
+    profile = service.users().getProfile(userId="me").execute()
+    sender_email = profile.get("emailAddress", "me")
+
+    msg = MIMEText(body, "plain", "utf-8")
+    msg["To"] = to_email
+    msg["From"] = sender_email
+    msg["Subject"] = subject
+
+    raw_bytes = base64.urlsafe_b64encode(msg.as_bytes()).decode("utf-8")
+    service.users().messages().send(userId="me", body={"raw": raw_bytes}).execute()
+
+    return {"status": "sent", "transport": f"Gmail API ({sender_email})", "to": to_email, "subject": subject}
+
+
+async def send_email(to_email: str, subject: str, body: str) -> Dict[str, str]:
+    """Send an email via SMTP if configured, otherwise via authenticated Gmail API."""
+    smtp_user = (getattr(settings, "SMTP_USER", "") or "").strip()
+    smtp_pass = (getattr(settings, "SMTP_PASSWORD", "") or "").strip()
+    smtp_ready = bool(smtp_user and smtp_pass and not smtp_pass.startswith("your_"))
+
+    if smtp_ready:
+        try:
+            res = await asyncio.to_thread(_send_via_smtp_sync, to_email, subject, body)
+            logger.info(f"[EmailSender] Sent via {res['transport']} to {to_email}")
+            return res
+        except Exception as e:
+            logger.warning(f"[EmailSender] SMTP failed ({e}), trying Gmail API fallback...")
+
+    res = await asyncio.to_thread(_send_via_gmail_api_sync, to_email, subject, body)
+    logger.info(f"[EmailSender] Sent via {res['transport']} to {to_email}")
+    return res
+
+
+async def _extract_email_fields(user_message: str, recipient_email: str) -> Dict[str, str]:
+    """Use Gemini REST API to compose clean subject & body from the user's request."""
+    gemini_key = (getattr(settings, "GEMINI_API_KEY", "") or os.getenv("GEMINI_API_KEY", "")).strip()
+    default_fields = {
+        "to": recipient_email,
+        "subject": "Message from Krushna",
+        "body": user_message,
+    }
+    if not gemini_key:
+        return default_fields
+
+    prompt = (
+        f"Extract the email subject and polished email body from this instruction by Krushna. "
+        f"Recipient is {recipient_email}. Sign off as Krushna. "
+        f"Return ONLY valid JSON with keys 'subject' and 'body'.\n\nInstruction: {user_message}"
+    )
+    url = (
+        f"https://generativelanguage.googleapis.com/v1beta/models/"
+        f"gemini-flash-lite-latest:generateContent?key={gemini_key}"
+    )
+    payload = {
+        "contents": [{"role": "user", "parts": [{"text": prompt}]}],
+        "generationConfig": {
+            "temperature": 0.3,
+            "responseMimeType": "application/json",
+        },
+    }
+    try:
+        async with httpx.AsyncClient(timeout=8.0) as client:
+            resp = await client.post(url, json=payload)
+            if resp.status_code == 200:
+                data = resp.json()
+                raw_text = (
+                    data.get("candidates", [{}])[0]
+                    .get("content", {})
+                    .get("parts", [{}])[0]
+                    .get("text", "")
+                )
+                parsed = json.loads(raw_text)
+                return {
+                    "to": recipient_email,
+                    "subject": str(parsed.get("subject") or default_fields["subject"]).strip(),
+                    "body": str(parsed.get("body") or default_fields["body"]).strip(),
+                }
+    except Exception as e:
+        logger.warning(f"[EmailSender] Gemini extraction fallback: {e}")
+
+    return default_fields
+
+
+async def try_handle_send_email(user_message: str) -> Optional[str]:
+    """
+    If user_message asks to send an email:
+    - If recipient email address is missing, prompt for it.
+    - Otherwise compose, send (SMTP or Gmail API), and return confirmation.
+    """
+    if not is_send_email_intent(user_message):
+        return None
+
+    match = re.search(r"[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}", user_message or "")
+    if not match:
+        return (
+            "Certainly, sir. Please provide the recipient's email address along with "
+            "what you would like me to write, and I shall dispatch it immediately."
+        )
+
+    recipient = match.group(0)
+    fields = await _extract_email_fields(user_message, recipient)
+    try:
+        result = await send_email(fields["to"], fields["subject"], fields["body"])
+        return (
+            f"Done, sir. I have dispatched the email via {result['transport']}.\n"
+            f"- **To:** {fields['to']}\n"
+            f"- **Subject:** {fields['subject']}\n"
+            f"- **Body:** {fields['body']}"
+        )
+    except Exception as e:
+        logger.error(f"[EmailSender] Failed to send email: {e}")
+        return (
+            f"I attempted to send the email to {recipient}, sir, but encountered an error: {e}. "
+            "Please verify your SMTP_PASSWORD (Gmail App Password) in .env or Gmail OAuth permissions."
+        )
