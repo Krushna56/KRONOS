@@ -25,8 +25,11 @@ from app.core.logger import logger
 CONTACTS_PATH = Path(__file__).resolve().parents[2] / "data" / "whatsapp_contacts.json"
 SESSION_DIR = Path(__file__).resolve().parents[2] / "data" / "whatsapp_session"
 
-WHATSAPP_KEYWORDS = ("whatsapp", "whats app", "watsapp", "wp ")
-SEND_KEYWORDS = ("send", "bhejo", "bhej", "bhejdo", "bhej do", "message", "msg", "text")
+WHATSAPP_KEYWORDS = ("whatsapp", "whats app", "watsapp", "wp")
+SEND_KEYWORDS = (
+    "send", "bhejo", "bhej", "bhejdo", "bhej do", "message", "msg", "text",
+    "karo", "kardo", "kar do", "likho", "bol", "ping",
+)
 
 
 def _load_contacts() -> Dict[str, str]:
@@ -192,11 +195,17 @@ class WhatsAppWebManager:
         page.goto(target_url, wait_until="domcontentloaded", timeout=30000)
 
         invalid_sel = "div[data-animate-modal-popup='true']"
-        send_sel = "button[aria-label='Send'], span[data-icon='send']"
+        compose_sel = "footer div[contenteditable='true']"
+        send_sel = (
+            "button[aria-label='Send'], "
+            "button[data-testid='compose-btn-send'], "
+            "span[data-icon='send'], "
+            "span[data-icon='wds-ic-send-filled']"
+        )
 
         loaded = False
         for _ in range(30):
-            if page.query_selector(send_sel):
+            if page.query_selector(send_sel) or page.query_selector(compose_sel):
                 loaded = True
                 break
             popup = page.query_selector(invalid_sel)
@@ -209,16 +218,22 @@ class WhatsAppWebManager:
         if not loaded:
             raise RuntimeError("WhatsApp chat input did not load in time. Check your internet or QR login.")
 
+        # Small pause so URL ?text= finishes populating into the compose box
+        time.sleep(0.6)
         before_count = len(page.query_selector_all("div.message-out"))
 
-        send_btn = page.query_selector("button[aria-label='Send']")
+        send_btn = (
+            page.query_selector("button[aria-label='Send']")
+            or page.query_selector("button[data-testid='compose-btn-send']")
+            or page.query_selector("span[data-icon='send']")
+            or page.query_selector("span[data-icon='wds-ic-send-filled']")
+        )
         if send_btn:
             send_btn.click()
         else:
-            icon = page.query_selector("span[data-icon='send']")
-            if icon:
-                icon.click()
-            else:
+            compose_box = page.query_selector(compose_sel)
+            if compose_box:
+                compose_box.click()
                 page.keyboard.press("Enter")
 
         for _ in range(12):
