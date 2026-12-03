@@ -80,9 +80,16 @@ async def lifespan(app: FastAPI):
 
     await agent_manager.connect_all()
     logger.info("Agent connection sequence completed.")
+
+    from app.services.whatsapp_service import SESSION_DIR, whatsapp_manager
+    if SESSION_DIR.exists():
+        whatsapp_manager.start_auto_reply()
+
     yield
 
     logger.info("KRONOS shutting down — disconnecting agents...")
+    whatsapp_manager.stop_auto_reply()
+    await whatsapp_manager.close_browser()
     runtime_task.cancel()
     try:
         await runtime_task

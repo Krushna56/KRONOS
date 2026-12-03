@@ -1,7 +1,7 @@
 """
 WhatsApp Web API Routes
-Direct endpoints for sending WhatsApp messages via Chrome WhatsApp Web
-and managing saved WhatsApp contacts.
+Endpoints for verified WhatsApp sending, one-time QR login, auto-reply watcher,
+and saved WhatsApp contacts.
 """
 
 from fastapi import APIRouter, HTTPException
@@ -11,6 +11,7 @@ from app.services.whatsapp_service import (
     list_contacts,
     save_contact,
     send_whatsapp_message,
+    whatsapp_manager,
 )
 
 router = APIRouter(prefix="/api/whatsapp", tags=["WhatsApp"])
@@ -26,9 +27,37 @@ class WhatsAppContactRequest(BaseModel):
     phone: str
 
 
+@router.get("/login")
+async def api_whatsapp_login():
+    """Open WhatsApp Web in a visible browser window for one-time QR scan."""
+    return await whatsapp_manager.open_for_login()
+
+
+@router.get("/status")
+async def api_whatsapp_status():
+    """Check WhatsApp Web login state and auto-reply watcher status."""
+    logged_in = await whatsapp_manager.is_logged_in()
+    return {
+        "logged_in": logged_in,
+        "auto_reply_enabled": whatsapp_manager.auto_reply_enabled,
+    }
+
+
+@router.post("/auto-reply/start")
+async def api_start_auto_reply():
+    """Enable 24/7 background auto-reply for unread WhatsApp messages."""
+    return whatsapp_manager.start_auto_reply()
+
+
+@router.post("/auto-reply/stop")
+async def api_stop_auto_reply():
+    """Disable background WhatsApp auto-reply."""
+    return whatsapp_manager.stop_auto_reply()
+
+
 @router.post("/send")
 async def api_send_whatsapp(req: WhatsAppSendRequest):
-    """Send a WhatsApp message via logged-in Chrome WhatsApp Web."""
+    """Send a verified WhatsApp message via Playwright WhatsApp Web."""
     try:
         return await send_whatsapp_message(req.to, req.message)
     except ValueError as ve:
