@@ -52,6 +52,7 @@ from app.api.routes.draft_routes import router as draft_router
 from app.api.routes.telephony_routes import router as telephony_router
 from app.api.routes.robot_routes import router as robot_router
 from app.api.routes.calendar_routes import router as calendar_router
+from app.api.routes.whatsapp_routes import router as whatsapp_router
 from app.api.websocket import ws_routes
 
 # WebSocket connection manager
@@ -129,6 +130,7 @@ app.include_router(draft_router)
 app.include_router(telephony_router)
 app.include_router(robot_router)
 app.include_router(calendar_router)
+app.include_router(whatsapp_router)
 
 
 @app.get("/dashboard", response_class=HTMLResponse, tags=["Dashboard"])

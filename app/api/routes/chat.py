@@ -279,6 +279,22 @@ async def ask_clone_stream(request: AskRequest):
         from app.services.conversation_memory import conversation_memory
         gemini_key = (getattr(settings, "GEMINI_API_KEY", "") or os.getenv("GEMINI_API_KEY", "")).strip()
 
+        # Check WhatsApp Web action intent
+        try:
+            from app.services.whatsapp_service import try_handle_whatsapp
+            wa_reply = await try_handle_whatsapp(request.message)
+            if wa_reply:
+                conversation_memory.add_turn("user", request.message, channel=request.channel or "voice")
+                conversation_memory.add_turn("model", wa_reply, channel=request.channel or "voice")
+                words = wa_reply.split(" ")
+                for i, word in enumerate(words):
+                    token = word + (" " if i < len(words) - 1 else "")
+                    yield f"data: {json.dumps({'token': token, 'done': False})}\n\n"
+                yield f"data: {json.dumps({'token': '', 'done': True})}\n\n"
+                return
+        except Exception as e:
+            logger.warning(f"Failed to handle WhatsApp in stream: {e}")
+
         # Check send-email action intent first
         try:
             from app.services.gmail_service import try_handle_send_email

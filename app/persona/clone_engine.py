@@ -98,6 +98,17 @@ class CloneEngine:
             except Exception as ex:
                 logger.warning(f"Failed to fetch calendar context: {ex}")
 
+        # Check for WhatsApp Web send/contact intents
+        try:
+            from app.services.whatsapp_service import try_handle_whatsapp
+            wa_reply = await try_handle_whatsapp(incoming_message)
+            if wa_reply:
+                self._add_to_history("user", incoming_message, channel=channel)
+                self._add_to_history("model", wa_reply, channel=channel)
+                return wa_reply
+        except Exception as ex:
+            logger.warning(f"Failed to handle WhatsApp intent: {ex}")
+
         # Check for Gmail send-email or read-inbox intents
         try:
             from app.services.gmail_service import is_email_intent, fetch_inbox_summary, try_handle_send_email
