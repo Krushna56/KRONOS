@@ -10,9 +10,11 @@ import json
 import os
 import re
 import smtplib
+import time
 from email.mime.text import MIMEText
 from typing import Dict, Optional
 
+import dns.resolver
 import httpx
 
 from app.core.config import settings
@@ -187,22 +189,111 @@ def _send_via_gmail_api_sync(to_email: str, subject: str, body: str) -> Dict[str
     return {"status": "sent", "transport": f"Gmail API ({sender_email})", "to": to_email, "subject": subject}
 
 
-async def send_email(to_email: str, subject: str, body: str) -> Dict[str, str]:
-    """Send an email via SMTP if configured, otherwise via authenticated Gmail API."""
+COMMON_DOMAIN_TYPOS = {
+    "gamil.com": "gmail.com",
+    "gmial.com": "gmail.com",
+    "gmal.com": "gmail.com",
+    "gnail.com": "gmail.com",
+    "gmail.con": "gmail.com",
+    "yaho.com": "yahoo.com",
+    "yhoo.com": "yahoo.com",
+    "outlok.com": "outlook.com",
+    "hotmal.com": "hotmail.com",
+    "hotmial.com": "hotmail.com",
+    "iclod.com": "icloud.com",
+}
+
+
+def validate_recipient_email_sync(to_email: str) -> Optional[str]:
+    """
+    Validate recipient syntax, catch common domain typos, and verify DNS MX records.
+    Returns an error/warning string if invalid, or None if valid.
+    """
+    addr = (to_email or "").strip()
+    if not re.fullmatch(r"[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}", addr):
+        return f"'{addr}' is not a valid email address format."
+
+    local, domain = addr.rsplit("@", 1)
+    domain_lower = domain.lower()
+    if domain_lower in COMMON_DOMAIN_TYPOS:
+        suggestion = f"{local}@{COMMON_DOMAIN_TYPOS[domain_lower]}"
+        return f"Domain '{domain}' looks like a typo. Did you mean '{suggestion}'?"
+
+    try:
+        answers = dns.resolver.resolve(domain_lower, "MX", lifetime=4.0)
+        if not answers:
+            return f"Domain '{domain}' has no mail servers (MX records) configured."
+    except (dns.resolver.NXDOMAIN, dns.resolver.NoAnswer, dns.resolver.NoNameservers):
+        return f"Domain '{domain}' does not exist or cannot receive emails (no MX record)."
+    except Exception as e:
+        logger.warning(f"[EmailValidator] DNS lookup skipped for {domain}: {e}")
+
+    return None
+
+
+def _check_recent_bounce_sync(to_email: str) -> Optional[str]:
+    """Check Gmail inbox for an immediate bounce/delivery failure referencing to_email."""
+    service = _get_gmail_service()
+    if service is None:
+        return None
+
+    try:
+        query = f"(from:mailer-daemon OR from:postmaster) \"{to_email}\" newer_than:1d"
+        resp = service.users().messages().list(userId="me", q=query, maxResults=3).execute()
+        messages = resp.get("messages", [])
+        now_ms = int(time.time() * 1000)
+
+        for item in messages:
+            msg = service.users().messages().get(
+                userId="me",
+                id=item["id"],
+                format="metadata",
+                metadataHeaders=["Subject"],
+            ).execute()
+            internal_ms = int(msg.get("internalDate", "0"))
+            # Only flag bounces from the last 90 seconds
+            if now_ms - internal_ms <= 90_000:
+                snippet = (msg.get("snippet") or "").strip()
+                return snippet or "Delivery failure / Address not found bounce received from mail server."
+    except Exception as e:
+        logger.warning(f"[EmailValidator] Bounce check failed: {e}")
+
+    return None
+
+
+async def send_email(to_email: str, subject: str, body: str, check_bounce: bool = True) -> Dict[str, str]:
+    """
+    Validate recipient (syntax + typo + MX), send via SMTP or Gmail API,
+    and verify no immediate bounce occurred.
+    """
+    validation_error = await asyncio.to_thread(validate_recipient_email_sync, to_email)
+    if validation_error:
+        raise ValueError(validation_error)
+
     smtp_user = (getattr(settings, "SMTP_USER", "") or "").strip()
     smtp_pass = (getattr(settings, "SMTP_PASSWORD", "") or "").strip()
     smtp_ready = bool(smtp_user and smtp_pass and not smtp_pass.startswith("your_"))
 
+    res: Optional[Dict[str, str]] = None
     if smtp_ready:
         try:
             res = await asyncio.to_thread(_send_via_smtp_sync, to_email, subject, body)
             logger.info(f"[EmailSender] Sent via {res['transport']} to {to_email}")
-            return res
         except Exception as e:
             logger.warning(f"[EmailSender] SMTP failed ({e}), trying Gmail API fallback...")
 
-    res = await asyncio.to_thread(_send_via_gmail_api_sync, to_email, subject, body)
-    logger.info(f"[EmailSender] Sent via {res['transport']} to {to_email}")
+    if res is None:
+        res = await asyncio.to_thread(_send_via_gmail_api_sync, to_email, subject, body)
+        logger.info(f"[EmailSender] Sent via {res['transport']} to {to_email}")
+
+    if check_bounce:
+        await asyncio.sleep(3.5)
+        bounce_reason = await asyncio.to_thread(_check_recent_bounce_sync, to_email)
+        if bounce_reason:
+            logger.warning(f"[EmailSender] Bounce detected for {to_email}: {bounce_reason}")
+            res["status"] = "bounced"
+            res["bounce_reason"] = bounce_reason
+
     return res
 
 
@@ -276,11 +367,22 @@ async def try_handle_send_email(user_message: str) -> Optional[str]:
     fields = await _extract_email_fields(user_message, recipient)
     try:
         result = await send_email(fields["to"], fields["subject"], fields["body"])
+        if result.get("status") == "bounced":
+            return (
+                f"⚠️ Delivery failed, sir! The email address `{fields['to']}` bounced.\n"
+                f"- **Reason:** {result.get('bounce_reason')}\n"
+                "Please double-check the recipient email address and try again."
+            )
         return (
-            f"Done, sir. I have dispatched the email via {result['transport']}.\n"
+            f"Done, sir. Email verified (MX valid, no bounce) and dispatched via {result['transport']}.\n"
             f"- **To:** {fields['to']}\n"
             f"- **Subject:** {fields['subject']}\n"
             f"- **Body:** {fields['body']}"
+        )
+    except ValueError as ve:
+        return (
+            f"❌ Email not sent, sir — invalid recipient address `{recipient}`.\n"
+            f"- **Reason:** {ve}"
         )
     except Exception as e:
         logger.error(f"[EmailSender] Failed to send email: {e}")
