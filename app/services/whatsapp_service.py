@@ -23,6 +23,7 @@ from app.core.config import settings
 from app.core.logger import logger
 
 CONTACTS_PATH = Path(__file__).resolve().parents[2] / "data" / "whatsapp_contacts.json"
+HISTORY_PATH = Path(__file__).resolve().parents[2] / "data" / "whatsapp_history.json"
 SESSION_DIR = Path(__file__).resolve().parents[2] / "data" / "whatsapp_session"
 
 WHATSAPP_KEYWORDS = ("whatsapp", "whats app", "watsapp", "wp")
@@ -30,6 +31,46 @@ SEND_KEYWORDS = (
     "send", "bhejo", "bhej", "bhejdo", "bhej do", "message", "msg", "text",
     "karo", "kardo", "kar do", "likho", "bol", "ping",
 )
+
+
+def _load_chat_history() -> Dict[str, list]:
+    if not HISTORY_PATH.exists():
+        return {}
+    try:
+        return json.loads(HISTORY_PATH.read_text(encoding="utf-8"))
+    except Exception:
+        return {}
+
+
+def _save_chat_history(history: Dict[str, list]) -> None:
+    HISTORY_PATH.parent.mkdir(parents=True, exist_ok=True)
+    HISTORY_PATH.write_text(json.dumps(history, ensure_ascii=False, indent=2), encoding="utf-8")
+
+
+def append_contact_history(contact: str, turns: list) -> list:
+    """Merge live chat turns with per-contact persistent WhatsApp history (last 40 turns)."""
+    key = (contact or "unknown").strip().lower()
+    all_hist = _load_chat_history()
+    existing = all_hist.get(key, [])
+    seen = {(t.get("speaker"), t.get("text")) for t in existing}
+    for t in turns:
+        sig = (t.get("speaker"), t.get("text"))
+        if sig not in seen and (t.get("text") or "").strip():
+            existing.append(t)
+            seen.add(sig)
+    all_hist[key] = existing[-40:]
+    _save_chat_history(all_hist)
+    return all_hist[key]
+
+
+def format_whatsapp_history(contact: str, turns: list) -> str:
+    """Format chronological chat history with a contact for LLM context injection."""
+    if not turns:
+        return ""
+    lines = [f"[WHATSAPP CHAT HISTORY WITH {contact} (oldest -> newest)]:"]
+    for t in turns[-18:]:
+        lines.append(f"- {t['speaker']}: {t['text']}")
+    return "\n".join(lines)
 
 
 def _load_contacts() -> Dict[str, str]:
@@ -270,24 +311,71 @@ class WhatsAppWebManager:
 
         raise RuntimeError("Clicked Send, but could not verify the message appeared in WhatsApp chat.")
 
-    def _collect_unread_sync(self) -> list:
-        """Scan #pane-side for unread DMs and return list of (sender_name, last_text)."""
+    def _is_group_chat_sync(self) -> bool:
+        """Detect whether the currently open WhatsApp chat is a group chat."""
+        if self._page is None:
+            return False
+        try:
+            # Group header icon or group info subtitle ("click here for group info" / multiple comma-separated members)
+            if self._page.query_selector("header span[data-icon='default-group']"):
+                return True
+            header_subtitle = self._page.query_selector("header div[role='button'] span[title], header span.x1iyjqo2")
+            if header_subtitle:
+                sub = (header_subtitle.get_attribute("title") or header_subtitle.inner_text() or "").lower()
+                if "group info" in sub or sub.count(",") >= 1:
+                    return True
+            # Incoming bubbles inside groups include sender-author label span above the text
+            author_el = self._page.query_selector("div.message-in span[aria-label^='Maybe '], div.message-in div[data-testid='msg-meta'] ~ span")
+            if author_el:
+                return True
+        except Exception:
+            pass
+        return False
+
+    def _read_active_chat_history_sync(self, sender_name: str, limit: int = 15) -> list:
+        """Extract the last `limit` incoming+outgoing messages in chronological order from open chat."""
+        if self._page is None:
+            return []
+        try:
+            items = self._page.evaluate(
+                """(limit) => {
+                    const nodes = Array.from(document.querySelectorAll('div.message-in, div.message-out'));
+                    const recent = nodes.slice(-limit);
+                    return recent.map(el => {
+                        const isOut = el.classList.contains('message-out');
+                        const textNodes = el.querySelectorAll('span.selectable-text');
+                        const text = Array.from(textNodes).map(n => n.innerText).join(' ').trim();
+                        return { isOut, text };
+                    }).filter(x => x.text.length > 0);
+                }""",
+                limit,
+            )
+            turns = []
+            for item in items or []:
+                speaker = "Krushna" if item.get("isOut") else sender_name
+                turns.append({"speaker": speaker, "text": item.get("text", "")})
+            return turns
+        except Exception as e:
+            logger.warning(f"[WhatsAppWeb] Failed extracting chat history: {e}")
+            return []
+
+    def _read_next_unread_dm_sync(self) -> Optional[Dict]:
+        """Open the first unread DM (skipping groups), extract full chat history + latest incoming text."""
         if self._page is None:
             if not SESSION_DIR.exists():
-                return []
+                return None
             self._ensure_page_sync(headless=True)
 
         if not self._is_logged_in_sync():
-            return []
+            return None
 
         unread_badges = self._page.query_selector_all(
             "#pane-side span[aria-label*='unread'], #pane-side span[data-testid='icon-unread-count']"
         )
         if not unread_badges:
-            return []
+            return None
 
-        found = []
-        for badge in unread_badges[:3]:
+        for badge in unread_badges[:5]:
             try:
                 row = badge.evaluate_handle(
                     "el => el.closest('div[role=\"listitem\"]') || el.closest('div._ak8l') || el.parentElement.parentElement.parentElement"
@@ -300,25 +388,54 @@ class WhatsAppWebManager:
                 header_el = self._page.query_selector("header span[title]")
                 sender_name = header_el.get_attribute("title") if header_el else "WhatsApp Contact"
 
-                in_msgs = self._page.query_selector_all("div.message-in span.selectable-text")
-                if not in_msgs:
+                if self._is_group_chat_sync():
+                    logger.info(f"[WhatsAppWeb] Skipping group chat '{sender_name}' (DM-only auto-reply).")
                     continue
-                last_text = (in_msgs[-1].inner_text() or "").strip()
-                if last_text:
-                    found.append((sender_name, last_text))
+
+                turns = self._read_active_chat_history_sync(sender_name, limit=15)
+                in_turns = [t for t in turns if t["speaker"] != "Krushna"]
+                if not in_turns:
+                    continue
+
+                last_text = in_turns[-1]["text"]
+                merged_turns = append_contact_history(sender_name, turns)
+                history_context = format_whatsapp_history(sender_name, merged_turns)
+                return {
+                    "sender_name": sender_name,
+                    "last_text": last_text,
+                    "history_context": history_context,
+                }
             except Exception as ex:
                 logger.warning(f"[WhatsAppWeb] Failed reading unread chat: {ex}")
-        return found
+        return None
 
-    def _send_in_active_chat_sync(self, reply: str) -> None:
+    def _send_in_active_chat_sync(self, expected_sender: str, reply: str) -> bool:
+        """Verify active chat header still matches `expected_sender`, then type, send, and record."""
         if self._page is None:
-            return
+            return False
+        header_el = self._page.query_selector("header span[title]")
+        current_title = header_el.get_attribute("title") if header_el else ""
+        if expected_sender and current_title and current_title != expected_sender:
+            logger.warning(
+                f"[WhatsAppWeb] Active chat changed ({current_title} != {expected_sender}); aborting send."
+            )
+            return False
+
         box = self._page.query_selector("footer div[contenteditable='true']")
-        if box:
-            box.click()
-            self._page.keyboard.type(reply, delay=15)
-            self._page.keyboard.press("Enter")
-            time.sleep(0.8)
+        if not box:
+            return False
+
+        before_count = len(self._page.query_selector_all("div.message-out"))
+        box.click()
+        self._page.keyboard.type(reply, delay=12)
+        self._page.keyboard.press("Enter")
+
+        for _ in range(8):
+            time.sleep(0.4)
+            if len(self._page.query_selector_all("div.message-out")) > before_count:
+                append_contact_history(expected_sender, [{"speaker": "Krushna", "text": reply}])
+                return True
+        return False
 
     async def is_logged_in(self) -> bool:
         return await self._run_sync(self._is_logged_in_sync)
@@ -351,22 +468,29 @@ class WhatsAppWebManager:
 
         while self.auto_reply_enabled:
             try:
-                unread_items = await self._run_sync(self._collect_unread_sync)
-                for sender_name, last_text in unread_items:
-                    dedup_key = f"{sender_name}:{last_text}"
-                    if dedup_key in self._replied_keys:
-                        continue
-                    self._replied_keys.add(dedup_key)
-                    if len(self._replied_keys) > 300:
-                        self._replied_keys.clear()
+                item = await self._run_sync(self._read_next_unread_dm_sync)
+                if item:
+                    sender_name = item["sender_name"]
+                    last_text = item["last_text"]
+                    history_context = item["history_context"]
 
-                    reply = await clone_engine.generate_reply(
-                        incoming_message=last_text,
-                        channel="whatsapp",
-                        caller_name=sender_name,
-                    )
-                    await self._run_sync(self._send_in_active_chat_sync, reply)
-                    logger.info(f"[WhatsAppWeb] Auto-replied to {sender_name}: {reply[:60]}")
+                    dedup_key = f"{sender_name}:{last_text}"
+                    if dedup_key not in self._replied_keys:
+                        self._replied_keys.add(dedup_key)
+                        if len(self._replied_keys) > 300:
+                            self._replied_keys.clear()
+
+                        reply = await clone_engine.generate_reply(
+                            incoming_message=last_text,
+                            channel="whatsapp",
+                            caller_name=sender_name,
+                            context=history_context,
+                        )
+                        sent = await self._run_sync(self._send_in_active_chat_sync, sender_name, reply)
+                        if sent:
+                            logger.info(
+                                f"[WhatsAppWeb] Context-aware auto-reply sent to {sender_name}: {reply[:60]}"
+                            )
             except asyncio.CancelledError:
                 break
             except Exception as e:

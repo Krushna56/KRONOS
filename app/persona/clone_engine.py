@@ -63,6 +63,15 @@ class CloneEngine:
                 f"\n[ROBOT ASSISTANT SCENARIO]: You are speaking aloud through the Mini Robot Assistant's speaker. "
                 f"Speak naturally, cheerfully, and concisely.\n"
             )
+        elif channel == "whatsapp":
+            system_prompt += (
+                f"\n[WHATSAPP AUTO-REPLY SCENARIO]: You are replying on WhatsApp on behalf of {self.profile.user_name} "
+                f"because he is currently away from his laptop/phone. "
+                f"Read the full previous WhatsApp conversation history provided in Live Context carefully so your reply "
+                f"continues the exact topic and tone naturally. Do NOT address the external contact as 'sir'; "
+                f"be polite, concise, natural (1-3 sentences, matching whether the contact uses English or Hinglish), "
+                f"and if something needs {self.profile.user_name}'s personal approval, say he will get back shortly.\n"
+            )
 
         # Immediate Stop / Silence Interceptor — comply instantly without arguing or explaining
         stop_keywords = [
@@ -123,25 +132,37 @@ class CloneEngine:
         except Exception as ex:
             logger.warning(f"Failed to handle Gmail intent: {ex}")
 
-        # Inject persistent memory + context window directive
-        system_prompt += "\n" + self._memory.build_memory_directive(incoming_message)
+        is_direct_user_channel = channel in ("voice", "chat")
+
+        # Inject persistent memory + context window directive only for direct user channels
+        if is_direct_user_channel:
+            system_prompt += "\n" + self._memory.build_memory_directive(incoming_message)
 
         speaker_label = caller_name or (
-            f"{self.profile.user_name} (Sir)" if channel in ("voice", "chat") else "Contact"
+            f"{self.profile.user_name} (Sir)" if is_direct_user_channel else "Contact"
         )
         user_prompt = f"Message from {speaker_label}: \"{incoming_message}\""
         if context:
             user_prompt += f"\nLive Context:\n{context}"
+
+        def _record_if_direct(user_msg: str, model_msg: str) -> None:
+            if is_direct_user_channel:
+                self._add_to_history("user", user_msg, channel=channel)
+                self._add_to_history("model", model_msg, channel=channel)
 
         # 1. Try Gemini (Free & High Speed) — with full persistent context window
         from app.core.config import settings
         gemini_api_key = (getattr(settings, "GEMINI_API_KEY", "") or os.getenv("GEMINI_API_KEY", "")).strip()
         if gemini_api_key:
             try:
-                reply = await self._call_gemini(system_prompt, user_prompt, gemini_api_key)
+                reply = await self._call_gemini(
+                    system_prompt,
+                    user_prompt,
+                    gemini_api_key,
+                    use_history=is_direct_user_channel,
+                )
                 if reply:
-                    self._add_to_history("user", incoming_message, channel=channel)
-                    self._add_to_history("model", reply, channel=channel)
+                    _record_if_direct(incoming_message, reply)
                     return reply
             except Exception as e:
                 logger.warning(f"Gemini LLM call failed: {e}")
@@ -152,8 +173,7 @@ class CloneEngine:
             try:
                 reply = await self._call_groq(system_prompt, user_prompt, groq_api_key)
                 if reply:
-                    self._add_to_history("user", incoming_message, channel=channel)
-                    self._add_to_history("assistant", reply, channel=channel)
+                    _record_if_direct(incoming_message, reply)
                     return reply
             except Exception as e:
                 logger.warning(f"Groq LLM call failed: {e}")
@@ -164,22 +184,26 @@ class CloneEngine:
             try:
                 reply = await self._call_openai(system_prompt, user_prompt, openai_key)
                 if reply:
-                    self._add_to_history("user", incoming_message, channel=channel)
-                    self._add_to_history("assistant", reply, channel=channel)
+                    _record_if_direct(incoming_message, reply)
                     return reply
             except Exception as e:
                 logger.warning(f"OpenAI LLM call failed: {e}")
 
         # 4. Rich, dynamic contextual fallback in Krushna's exact tone
         reply = self._conversational_fallback(incoming_message, channel)
-        self._add_to_history("user", incoming_message, channel=channel)
-        self._add_to_history("model", reply, channel=channel)
+        _record_if_direct(incoming_message, reply)
         return reply
 
-    async def _call_gemini(self, system: str, user: str, api_key: str) -> Optional[str]:
+    async def _call_gemini(
+        self, system: str, user: str, api_key: str, use_history: bool = True
+    ) -> Optional[str]:
         try:
-            # Build full 20-turn sliding context window + current message
-            contents = self._memory.build_gemini_contents(user)
+            # Build full 20-turn sliding context window for direct user chat, or single turn for external contacts
+            contents = (
+                self._memory.build_gemini_contents(user)
+                if use_history
+                else [{"role": "user", "parts": [{"text": user}]}]
+            )
 
             payload = {
                 "systemInstruction": {"parts": [{"text": system}]},
