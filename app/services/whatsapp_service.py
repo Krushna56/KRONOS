@@ -72,6 +72,24 @@ def save_contact(name: str, phone: str) -> Dict[str, str]:
     return {"name": name.strip(), "phone": norm}
 
 
+def _is_followup_send(message: str) -> bool:
+    """Return True if message is a short 'send msg' follow-up to a recent WhatsApp context."""
+    q = (message or "").lower().strip()
+    followup_phrases = ("send msg", "send message", "send it", "bhejo", "bhej do", "yes send", "kar do", "send")
+    if q not in followup_phrases and len(q.split()) > 4:
+        return False
+    if not any(w in q for w in ("send", "bhej", "kar")):
+        return False
+    try:
+        from app.services.conversation_memory import conversation_memory
+        recent_text = " ".join(t.get("content", "") for t in conversation_memory.recent[-6:]).lower()
+        has_wa = "whatsapp" in recent_text or "mithesh" in recent_text or "pywhatkit" in recent_text
+        has_phone = bool(re.search(r"(\+?\d[\d\s\-]{8,16}\d)", recent_text))
+        return has_wa and has_phone
+    except Exception:
+        return False
+
+
 def is_whatsapp_intent(message: str) -> bool:
     """Return True when the user is asking to send a WhatsApp message, save contact, or toggle auto-reply."""
     q = (message or "").lower()
@@ -85,7 +103,9 @@ def is_whatsapp_intent(message: str) -> bool:
         or "login" in q
         or "qr" in q
     )
-    return has_wa and has_action
+    if has_wa and has_action:
+        return True
+    return _is_followup_send(message)
 
 
 class WhatsAppWebManager:
@@ -441,9 +461,10 @@ async def try_handle_whatsapp(user_message: str) -> Optional[str]:
         except ValueError as ve:
             return f"❌ Could not save contact, sir: {ve}"
 
-    # 3. Extract phone number or saved contact name
+    # 3. Extract phone number or saved contact name (fallback to recent conversation memory)
     phone_match = re.search(r"(\+?\d[\d\s\-]{8,16}\d)", msg)
     recipient = None
+    compose_source = msg
     if phone_match:
         recipient = normalize_phone(phone_match.group(1))
     else:
@@ -454,12 +475,28 @@ async def try_handle_whatsapp(user_message: str) -> Optional[str]:
                 break
 
     if not recipient:
+        try:
+            from app.services.conversation_memory import conversation_memory
+            recent_turns = conversation_memory.recent[-6:]
+            for turn in reversed(recent_turns):
+                m = re.search(r"(\+?\d[\d\s\-]{8,16}\d)", turn.get("content", ""))
+                if m:
+                    recipient = normalize_phone(m.group(1))
+                    if recipient:
+                        compose_source = "\n".join(
+                            f"{t.get('role')}: {t.get('content')}" for t in recent_turns[-4:]
+                        ) + f"\nuser: {msg}"
+                        break
+        except Exception:
+            pass
+
+    if not recipient:
         return (
             "Certainly, sir. Please include the recipient's phone number (e.g. `+919876543210`) "
             "or save them as a contact first (`save whatsapp contact Rahul +919876543210`)."
         )
 
-    body = await _compose_whatsapp_text(msg, recipient)
+    body = await _compose_whatsapp_text(compose_source, recipient)
     try:
         res = await send_whatsapp_message(recipient, body)
         return (

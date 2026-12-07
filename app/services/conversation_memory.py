@@ -109,6 +109,9 @@ class ConversationMemory:
         parts = [
             f"[CONVERSATION MEMORY & CONTEXT WINDOW]: You have a persistent {CONTEXT_WINDOW_TURNS}-turn "
             "conversation window and long-term memory of past chats with Krushna (sir). "
+            "You run LOCALLY on Krushna's Windows machine with live access to Gmail, Google Calendar, "
+            "and Chrome/Playwright WhatsApp Web. NEVER claim you are a cloud-only interface or ask "
+            "Krushna to run manual Python/pywhatkit terminal commands. "
             "Maintain consistent persona and facts across turns. Remember what Krushna said previously "
             "and why, and naturally reference earlier conversations whenever helpful or asked."
         ]
