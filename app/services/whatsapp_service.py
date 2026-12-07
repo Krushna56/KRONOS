@@ -252,22 +252,16 @@ class WhatsAppWebManager:
                 "and scan the QR code once."
             )
 
-        target_url = f"https://web.whatsapp.com/send?phone={digits}&text={quote(text)}"
+        target_url = f"https://web.whatsapp.com/send?phone={digits}"
         page.goto(target_url, wait_until="domcontentloaded", timeout=30000)
 
         invalid_sel = "div[data-animate-modal-popup='true']"
         compose_sel = "footer div[contenteditable='true']"
-        send_sel = (
-            "button[aria-label='Send'], "
-            "button[data-testid='compose-btn-send'], "
-            "span[data-icon='send'], "
-            "span[data-icon='wds-ic-send-filled']"
-        )
 
-        loaded = False
-        for _ in range(30):
-            if page.query_selector(send_sel) or page.query_selector(compose_sel):
-                loaded = True
+        compose_box = None
+        for _ in range(35):
+            compose_box = page.query_selector(compose_sel)
+            if compose_box:
                 break
             popup = page.query_selector(invalid_sel)
             if popup:
@@ -276,40 +270,93 @@ class WhatsAppWebManager:
                     raise ValueError(f"Phone number {phone} is not registered on WhatsApp.")
             time.sleep(0.8)
 
-        if not loaded:
+        if not compose_box:
             raise RuntimeError("WhatsApp chat input did not load in time. Check your internet or QR login.")
 
-        # Small pause so URL ?text= finishes populating into the compose box
-        time.sleep(0.6)
-        before_count = len(page.query_selector_all("div.message-out"))
+        time.sleep(0.5)
+        if self._dispatch_in_open_chat_sync(compose_box, text):
+            logger.info(f"[WhatsAppWeb] Verified sent to {phone}: {text[:60]}")
+            return {
+                "status": "sent",
+                "transport": "WhatsApp Web (Playwright Verified)",
+                "to": phone,
+                "message": text,
+            }
 
-        send_btn = (
-            page.query_selector("button[aria-label='Send']")
-            or page.query_selector("button[data-testid='compose-btn-send']")
-            or page.query_selector("span[data-icon='send']")
-            or page.query_selector("span[data-icon='wds-ic-send-filled']")
+        raise RuntimeError("Clicked Send, but could not verify the message appeared in WhatsApp chat.")
+
+    def _dispatch_in_open_chat_sync(self, compose_box, text: str) -> bool:
+        """Type text into an open WhatsApp compose box, send it, and verify delivery in DOM."""
+        page = self._page
+        if page is None:
+            return False
+
+        clean_text = (text or "").strip()
+        if not clean_text:
+            return False
+
+        compose_box.click()
+        page.keyboard.press("Control+A")
+        page.keyboard.press("Backspace")
+
+        lines = clean_text.splitlines()
+        for idx, line in enumerate(lines):
+            if line:
+                page.keyboard.type(line, delay=10)
+            if idx < len(lines) - 1:
+                page.keyboard.press("Shift+Enter")
+        time.sleep(0.4)
+
+        before_snapshot = page.evaluate(
+            """() => {
+                const outs = Array.from(document.querySelectorAll('div.message-out'));
+                const last = outs.length ? outs[outs.length - 1].innerText : '';
+                return { count: outs.length, last };
+            }"""
         )
+
+        send_sel = (
+            "button[aria-label='Send'], "
+            "button[data-testid='compose-btn-send'], "
+            "span[data-icon='send'], "
+            "span[data-icon='wds-ic-send-filled']"
+        )
+        send_btn = None
+        for _ in range(6):
+            send_btn = page.query_selector(send_sel)
+            if send_btn:
+                break
+            time.sleep(0.25)
+
         if send_btn:
             send_btn.click()
         else:
-            compose_box = page.query_selector(compose_sel)
-            if compose_box:
-                compose_box.click()
-                page.keyboard.press("Enter")
+            compose_box.click()
+            page.keyboard.press("Enter")
 
-        for _ in range(12):
+        snippet = lines[0][:35] if lines else clean_text[:35]
+        last_state = {}
+        for _ in range(16):
             time.sleep(0.5)
-            after_count = len(page.query_selector_all("div.message-out"))
-            if after_count > before_count:
-                logger.info(f"[WhatsAppWeb] Verified sent to {phone}: {text[:60]}")
-                return {
-                    "status": "sent",
-                    "transport": "WhatsApp Web (Playwright Verified)",
-                    "to": phone,
-                    "message": text,
-                }
+            last_state = page.evaluate(
+                """() => {
+                    const box = document.querySelector("footer div[contenteditable='true']");
+                    const boxText = box ? (box.innerText || '').trim() : '';
+                    const outs = Array.from(document.querySelectorAll('div.message-out'));
+                    const lastOut = outs.length ? outs[outs.length - 1].innerText : '';
+                    const mainEl = document.querySelector('#main');
+                    const mainTail = mainEl ? (mainEl.innerText || '').slice(-400) : '';
+                    return { boxText, count: outs.length, lastOut, mainTail };
+                }"""
+            )
+            box_cleared = last_state.get("boxText", "") == ""
+            count_grew = last_state.get("count", 0) > before_snapshot.get("count", 0)
+            text_in_out = snippet in last_state.get("lastOut", "") or snippet in last_state.get("mainTail", "")
+            if box_cleared and (count_grew or text_in_out):
+                return True
 
-        raise RuntimeError("Clicked Send, but could not verify the message appeared in WhatsApp chat.")
+        logger.warning(f"[WhatsAppWeb] Verification failed. before={before_snapshot}, after={last_state}")
+        return False
 
     def _is_group_chat_sync(self) -> bool:
         """Detect whether the currently open WhatsApp chat is a group chat."""
@@ -425,16 +472,9 @@ class WhatsAppWebManager:
         if not box:
             return False
 
-        before_count = len(self._page.query_selector_all("div.message-out"))
-        box.click()
-        self._page.keyboard.type(reply, delay=12)
-        self._page.keyboard.press("Enter")
-
-        for _ in range(8):
-            time.sleep(0.4)
-            if len(self._page.query_selector_all("div.message-out")) > before_count:
-                append_contact_history(expected_sender, [{"speaker": "Krushna", "text": reply}])
-                return True
+        if self._dispatch_in_open_chat_sync(box, reply):
+            append_contact_history(expected_sender, [{"speaker": "Krushna", "text": reply}])
+            return True
         return False
 
     async def is_logged_in(self) -> bool:
