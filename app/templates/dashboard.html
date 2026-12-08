@@ -1176,11 +1176,17 @@
                 </select>
                 <label class="conn-field-label">Context Window Turns (4 - 40)</label>
                 <input class="conn-input" type="number" id="set-context-turns" min="4" max="40" value="20">
+                <label class="conn-field-label">Mobile Push Topic (ntfy.sh app)</label>
+                <input class="conn-input" id="set-ntfy-topic" placeholder="e.g. kronos_krushna_alerts">
                 <label style="display: flex; align-items: center; gap: 8px; margin-top: 12px; font-size: 0.84rem; color: var(--text-primary); cursor: pointer;">
                     <input type="checkbox" id="set-wa-boot" checked> Auto-start WhatsApp Auto-Reply on boot
                 </label>
-                <div class="btn-row" style="margin-top: 16px;">
+                <label style="display: flex; align-items: center; gap: 8px; margin-top: 8px; font-size: 0.84rem; color: var(--text-primary); cursor: pointer;">
+                    <input type="checkbox" id="set-remote-boot"> Auto-start Mobile Remote Tunnel on boot
+                </label>
+                <div class="btn-row" style="margin-top: 16px; gap: 8px; flex-wrap: wrap;">
                     <button class="btn btn-secondary" onclick="saveSettings()">💾 Save Settings</button>
+                    <button class="btn btn-secondary" onclick="startRemoteTunnel()">🌐 Get Mobile Remote Link</button>
                 </div>
                 <div id="settings-msg" style="font-size: 0.78rem; color: var(--green-active); margin-top: 8px;"></div>
             </div>
@@ -1977,10 +1983,19 @@
             }
         }
 
-        // Check telephony tunnel status and start live call polling on page load
+        // Check telephony tunnel status, load connections, and display startup briefing on page load
         (async function checkTelephonyOnLoad() {
             startCallPolling();
             loadConnections();
+            try {
+                const bRes = await authFetch('/api/briefing');
+                if (bRes.ok) {
+                    const bData = await bRes.json();
+                    if (bData.briefing) {
+                        appendMessage('clone', bData.briefing);
+                    }
+                }
+            } catch (e) {}
             try {
                 const res = await authFetch('/api/telephony/tunnel-status');
                 const data = await res.json();
@@ -2211,6 +2226,8 @@
                 document.getElementById('set-voice-mode').value = d.default_voice_mode || 'push_to_talk';
                 document.getElementById('set-context-turns').value = d.context_window_turns || 20;
                 document.getElementById('set-wa-boot').checked = d.whatsapp_auto_reply_on_boot !== false;
+                document.getElementById('set-remote-boot').checked = !!d.remote_access_on_boot;
+                document.getElementById('set-ntfy-topic').value = d.ntfy_topic || '';
                 document.getElementById('mask-gemini').innerText = d.gemini_api_key_masked || 'not set';
                 document.getElementById('mask-groq').innerText = d.groq_api_key_masked || 'not set';
                 document.getElementById('mem-recent-count').innerText = d.memory_recent_turns ?? 0;
@@ -2225,6 +2242,8 @@
                 default_voice_mode: document.getElementById('set-voice-mode').value,
                 context_window_turns: parseInt(document.getElementById('set-context-turns').value || '20', 10),
                 whatsapp_auto_reply_on_boot: document.getElementById('set-wa-boot').checked,
+                remote_access_on_boot: document.getElementById('set-remote-boot').checked,
+                ntfy_topic: document.getElementById('set-ntfy-topic').value,
                 gemini_api_key: document.getElementById('set-gemini-key').value,
                 groq_api_key: document.getElementById('set-groq-key').value,
             };
@@ -2236,6 +2255,22 @@
             if (res.ok) {
                 document.getElementById('settings-msg').innerText = '✅ Settings saved!';
                 loadSettings();
+            }
+        }
+
+        async function startRemoteTunnel() {
+            const msg = document.getElementById('settings-msg');
+            msg.innerText = '⏳ Starting mobile remote tunnel...';
+            try {
+                const res = await authFetch('/api/remote/start', { method: 'POST' });
+                const d = await res.json();
+                if (res.ok && d.remote_url) {
+                    msg.innerHTML = `✅ Mobile Remote URL: <a href="${d.remote_url}" target="_blank" style="color: var(--cyan-neon);">${d.remote_url}</a>`;
+                } else {
+                    msg.innerText = '❌ ' + (d.detail || 'Failed to start remote tunnel.');
+                }
+            } catch (e) {
+                msg.innerText = '❌ Failed to start remote tunnel.';
             }
         }
 

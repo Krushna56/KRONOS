@@ -126,6 +126,8 @@ class AppSettingsRequest(BaseModel):
     context_window_turns: int = 20
     gemini_api_key: str = ""
     groq_api_key: str = ""
+    ntfy_topic: str = ""
+    remote_access_on_boot: bool = False
 
 
 @router.get("/connections/status")
@@ -286,6 +288,8 @@ async def get_app_settings():
         **cfg,
         "gemini_api_key_masked": _mask_secret(getattr(settings, "GEMINI_API_KEY", "")),
         "groq_api_key_masked": _mask_secret(getattr(settings, "GROQ_API_KEY", "")),
+        "ntfy_topic": getattr(settings, "NTFY_TOPIC", "") or "",
+        "remote_access_on_boot": bool(getattr(settings, "REMOTE_ACCESS_ON_BOOT", False)),
         "memory_recent_turns": len(conversation_memory.recent),
         "memory_archived_turns": len(conversation_memory.archive),
     }
@@ -309,6 +313,9 @@ async def save_app_settings(req: AppSettingsRequest):
         env_updates["GEMINI_API_KEY"] = req.gemini_api_key.strip()
     if req.groq_api_key.strip() and "..." not in req.groq_api_key:
         env_updates["GROQ_API_KEY"] = req.groq_api_key.strip()
+    if req.ntfy_topic.strip():
+        env_updates["NTFY_TOPIC"] = req.ntfy_topic.strip()
+    env_updates["REMOTE_ACCESS_ON_BOOT"] = "true" if req.remote_access_on_boot else "false"
     if env_updates:
         _upsert_env_vars(env_updates)
 
@@ -325,3 +332,71 @@ async def clear_conversation_memory():
     conversation_memory.archive = []
     conversation_memory._save()
     return {"status": "cleared", "message": "Conversation memory cleared, sir."}
+
+
+async def build_briefing_text() -> Dict[str, Any]:
+    """Assemble live briefing covering unread Gmail, WhatsApp status, and Calendar."""
+    from app.services.gmail_service import fetch_inbox_summary
+    from app.services.whatsapp_service import whatsapp_manager, _load_chat_history
+    from app.services.calendar_service import calendar_service
+
+    # 1. Unread Gmail
+    gmail_summary = await fetch_inbox_summary("unread emails", max_results=5)
+
+    # 2. WhatsApp summary
+    wa_logged_in = await whatsapp_manager.is_logged_in()
+    wa_hist = _load_chat_history()
+    wa_contacts_recent = list(wa_hist.keys())[-5:]
+
+    # 3. Calendar
+    cal_creds = calendar_service.get_credentials(interactive=False)
+    cal_line = (
+        calendar_service.get_today_summary()
+        if (cal_creds and cal_creds.valid)
+        else "Google Calendar not authorized yet (authorize in Connections)."
+    )
+
+    lines = ["Good day, sir. Here is your KRONOS live briefing:"]
+    lines.append("\n📧 **Unread Emails:**\n" + gmail_summary)
+    lines.append(
+        f"\n💬 **WhatsApp:** {'Logged in' if wa_logged_in else 'Standby'} • "
+        f"Auto-Reply: {'ON' if whatsapp_manager.auto_reply_enabled else 'OFF'}"
+        + (f" • Recent chats: {', '.join(wa_contacts_recent)}" if wa_contacts_recent else "")
+    )
+    lines.append(f"\n📅 **Calendar:** {cal_line}")
+
+    return {
+        "briefing": "\n".join(lines),
+        "whatsapp_auto_reply": whatsapp_manager.auto_reply_enabled,
+        "calendar_authorized": bool(cal_creds and cal_creds.valid),
+    }
+
+
+@router.get("/briefing")
+async def get_startup_briefing():
+    """Return live startup briefing (unread emails, WhatsApp, Calendar)."""
+    return await build_briefing_text()
+
+
+@router.post("/remote/start")
+async def start_remote_control_tunnel():
+    """Expose KRONOS dashboard via ngrok HTTPS URL and notify Krushna's phone."""
+    try:
+        from pyngrok import ngrok
+        from app.services.notification_service import send_mobile_notification
+
+        for t in ngrok.get_tunnels():
+            ngrok.disconnect(t.public_url)
+        tunnel = ngrok.connect(8000, "http")
+        public_url = tunnel.public_url
+
+        await send_mobile_notification(
+            title="KRONOS Remote Control Live",
+            message=f"Control your PC from anywhere: {public_url}",
+            priority="high",
+            tags="iphone,rocket",
+            click_url=public_url,
+        )
+        return {"status": "live", "remote_url": public_url}
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=f"Failed to start remote tunnel: {e}")

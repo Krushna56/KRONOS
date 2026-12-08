@@ -531,6 +531,12 @@ class WhatsAppWebManager:
                             logger.info(
                                 f"[WhatsAppWeb] Context-aware auto-reply sent to {sender_name}: {reply[:60]}"
                             )
+                            from app.services.notification_service import send_mobile_notification
+                            await send_mobile_notification(
+                                title=f"WhatsApp Reply -> {sender_name}",
+                                message=f"Msg: {last_text[:90]}\nReply: {reply[:140]}",
+                                tags="speech_balloon",
+                            )
             except asyncio.CancelledError:
                 break
             except Exception as e:

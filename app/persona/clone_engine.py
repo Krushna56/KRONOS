@@ -107,6 +107,17 @@ class CloneEngine:
             except Exception as ex:
                 logger.warning(f"Failed to fetch calendar context: {ex}")
 
+        # Check for PC / Browser / File automation intents
+        try:
+            from app.services.system_automation_service import try_handle_system_command
+            sys_reply = await try_handle_system_command(incoming_message)
+            if sys_reply:
+                self._add_to_history("user", incoming_message, channel=channel)
+                self._add_to_history("model", sys_reply, channel=channel)
+                return sys_reply
+        except Exception as ex:
+            logger.warning(f"Failed to handle system command: {ex}")
+
         # Check for WhatsApp Web send/contact intents
         try:
             from app.services.whatsapp_service import try_handle_whatsapp

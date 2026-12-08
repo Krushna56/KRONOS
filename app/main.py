@@ -86,9 +86,42 @@ async def lifespan(app: FastAPI):
     if SESSION_DIR.exists():
         whatsapp_manager.start_auto_reply()
 
+    async def _boot_notify():
+        try:
+            await asyncio.sleep(2)
+            from app.api.routes.connections_routes import build_briefing_text
+            from app.services.notification_service import send_mobile_notification
+
+            remote_url = None
+            if getattr(settings, "REMOTE_ACCESS_ON_BOOT", False):
+                try:
+                    from pyngrok import ngrok
+                    for t in ngrok.get_tunnels():
+                        ngrok.disconnect(t.public_url)
+                    remote_url = ngrok.connect(8000, "http").public_url
+                    logger.info(f"🌐 [Boot] Remote Mobile Control URL: {remote_url}")
+                except Exception as ne:
+                    logger.warning(f"[Boot] Remote ngrok tunnel skipped: {ne}")
+
+            data = await build_briefing_text()
+            msg = data["briefing"][:450]
+            if remote_url:
+                msg = f"Remote URL: {remote_url}\n\n" + msg
+            await send_mobile_notification(
+                title="KRONOS Online & Briefing",
+                message=msg,
+                tags="robot,white_check_mark",
+                click_url=remote_url,
+            )
+        except Exception as be:
+            logger.warning(f"[Boot] Startup briefing skipped: {be}")
+
+    boot_task = asyncio.create_task(_boot_notify(), name="kronos_boot_briefing")
+
     yield
 
     logger.info("KRONOS shutting down — disconnecting agents...")
+    boot_task.cancel()
     whatsapp_manager.stop_auto_reply()
     await whatsapp_manager.close_browser()
     runtime_task.cancel()

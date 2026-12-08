@@ -51,6 +51,10 @@ class Settings(BaseSettings):
     GEMINI_API_KEY: str = ""
     GROQ_API_KEY: str = ""
 
+    # Mobile Push Notifications & Remote Access
+    NTFY_TOPIC: str = ""
+    REMOTE_ACCESS_ON_BOOT: bool = False
+
     @field_validator("JWT_SECRET")
     @classmethod
     def validate_jwt_secret(cls, value: str) -> str:

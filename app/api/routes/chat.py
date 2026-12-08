@@ -279,6 +279,22 @@ async def ask_clone_stream(request: AskRequest):
         from app.services.conversation_memory import conversation_memory
         gemini_key = (getattr(settings, "GEMINI_API_KEY", "") or os.getenv("GEMINI_API_KEY", "")).strip()
 
+        # Check PC / Browser / File automation intent first
+        try:
+            from app.services.system_automation_service import try_handle_system_command
+            sys_reply = await try_handle_system_command(request.message)
+            if sys_reply:
+                conversation_memory.add_turn("user", request.message, channel=request.channel or "voice")
+                conversation_memory.add_turn("model", sys_reply, channel=request.channel or "voice")
+                words = sys_reply.split(" ")
+                for i, word in enumerate(words):
+                    token = word + (" " if i < len(words) - 1 else "")
+                    yield f"data: {json.dumps({'token': token, 'done': False})}\n\n"
+                yield f"data: {json.dumps({'token': '', 'done': True})}\n\n"
+                return
+        except Exception as e:
+            logger.warning(f"Failed to handle system command in stream: {e}")
+
         # Check WhatsApp Web action intent
         try:
             from app.services.whatsapp_service import try_handle_whatsapp
