@@ -94,19 +94,30 @@ class GoogleCalendarService:
                     logger.warning(f"[Calendar] Token refresh failed: {e}")
 
             # If interactive authorization requested
-            if interactive and creds_path and creds_path.exists():
-                try:
-                    logger.info(f"[Calendar] Initiating OAuth consent flow with {creds_path}...")
-                    flow = InstalledAppFlow.from_client_secrets_file(str(creds_path), SCOPES)
-                    creds = flow.run_local_server(port=0)
-                    save_path = token_path or (Path.cwd() / "calendar_token.json")
-                    with open(save_path, "w", encoding="utf-8") as token_file:
-                        token_file.write(creds.to_json())
-                    logger.info(f"[Calendar] New token saved successfully to {save_path}")
-                    return creds
-                except Exception as e:
-                    logger.error(f"[Calendar] OAuth authorization flow failed: {e}")
-                    return None
+            if interactive:
+                client_secrets_file = None
+                for candidate in [creds_path, Path.cwd() / "gmail_credentials.json", Path.cwd() / "credentials.json"]:
+                    if candidate and candidate.exists():
+                        try:
+                            raw = json.loads(candidate.read_text(encoding="utf-8"))
+                            if "installed" in raw or "web" in raw:
+                                client_secrets_file = candidate
+                                break
+                        except Exception:
+                            pass
+                if client_secrets_file:
+                    try:
+                        logger.info(f"[Calendar] Initiating OAuth consent flow with {client_secrets_file}...")
+                        flow = InstalledAppFlow.from_client_secrets_file(str(client_secrets_file), SCOPES)
+                        creds = flow.run_local_server(port=0)
+                        save_path = token_path or (Path.cwd() / "calendar_token.json")
+                        with open(save_path, "w", encoding="utf-8") as token_file:
+                            token_file.write(creds.to_json())
+                        logger.info(f"[Calendar] New token saved successfully to {save_path}")
+                        return creds
+                    except Exception as e:
+                        logger.error(f"[Calendar] OAuth authorization flow failed: {e}")
+                        return None
 
         return creds
 

@@ -144,10 +144,9 @@ async def get_connections_status():
     smtp_pass = (getattr(settings, "SMTP_PASSWORD", "") or "").strip()
     smtp_ready = _is_real_secret(smtp_user) and _is_real_secret(smtp_pass)
 
-    cal_token_path = Path(getattr(settings, "GOOGLE_CALENDAR_TOKEN_JSON", "calendar_token.json") or "calendar_token.json")
-    if not cal_token_path.is_absolute():
-        cal_token_path = PROJECT_ROOT / cal_token_path
-    cal_ready = cal_token_path.exists()
+    from app.services.calendar_service import calendar_service
+    cal_creds = calendar_service.get_credentials(interactive=False)
+    cal_ready = bool(cal_creds and cal_creds.valid)
 
     discord_agent = agent_manager.get("discord")
     linkedin_agent = agent_manager.get("linkedin")
