@@ -1,0 +1,136 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:background="#060810"
+    android:orientation="vertical"
+    android:padding="16dp">
+
+    <TextView
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:text="KRONOS // MOBILE"
+        android:textColor="#00F0FF"
+        android:textSize="22sp"
+        android:textStyle="bold" />
+
+    <TextView
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginBottom="12dp"
+        android:text="24/7 AI Assistant &amp; WhatsApp Auto-Reply"
+        android:textColor="#8290AB"
+        android:textSize="12sp" />
+
+    <!-- Auto-Reply & Notification Permission -->
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:background="#101626"
+        android:orientation="vertical"
+        android:padding="12dp">
+
+        <Switch
+            android:id="@+id/switchAutoReply"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:checked="true"
+            android:text="WhatsApp Auto-Reply (even when laptop OFF)"
+            android:textColor="#F0F4FC" />
+
+        <Button
+            android:id="@+id/btnGrantNotif"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="8dp"
+            android:text="Grant Notification Access (1-Time)" />
+    </LinearLayout>
+
+    <!-- Server URL + Gemini API Key -->
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="10dp"
+        android:background="#101626"
+        android:orientation="vertical"
+        android:padding="12dp">
+
+        <EditText
+            android:id="@+id/etServerUrl"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:hint="KRONOS Server URL (optional ngrok URL)"
+            android:inputType="textUri"
+            android:textColor="#F0F4FC"
+            android:textColorHint="#8290AB"
+            android:textSize="13sp" />
+
+        <EditText
+            android:id="@+id/etGeminiKey"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="6dp"
+            android:hint="Gemini API Key (for offline-from-laptop mode)"
+            android:inputType="textPassword"
+            android:textColor="#F0F4FC"
+            android:textColorHint="#8290AB"
+            android:textSize="13sp" />
+
+        <Button
+            android:id="@+id/btnSaveConfig"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="6dp"
+            android:text="Save Config" />
+    </LinearLayout>
+
+    <!-- Chat Log -->
+    <ScrollView
+        android:id="@+id/scrollChat"
+        android:layout_width="match_parent"
+        android:layout_height="0dp"
+        android:layout_marginTop="10dp"
+        android:layout_weight="1"
+        android:background="#0B101D"
+        android:padding="12dp">
+
+        <TextView
+            android:id="@+id/tvChatLog"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:text="KRONOS: Standing by, sir. Ask anything or say 'open youtube lofi'."
+            android:textColor="#E2E8F0"
+            android:textSize="14sp" />
+    </ScrollView>
+
+    <!-- Input Row -->
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="10dp"
+        android:orientation="horizontal">
+
+        <EditText
+            android:id="@+id/etPrompt"
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_weight="1"
+            android:hint="Message KRONOS..."
+            android:textColor="#FFFFFF"
+            android:textColorHint="#8290AB" />
+
+        <Button
+            android:id="@+id/btnVoice"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginStart="6dp"
+            android:text="🎙️" />
+
+        <Button
+            android:id="@+id/btnSend"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginStart="6dp"
+            android:text="Send" />
+    </LinearLayout>
+</LinearLayout>
