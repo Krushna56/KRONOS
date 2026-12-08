@@ -644,6 +644,173 @@
         @media (max-width: 1200px) {
             main { grid-template-columns: 1fr; }
         }
+
+        /* ── Side Menu Bar & Multi-View Layout ── */
+        .menu-toggle-btn {
+            background: rgba(0, 240, 255, 0.08);
+            border: 1px solid rgba(0, 240, 255, 0.25);
+            color: var(--cyan-neon);
+            width: 38px;
+            height: 38px;
+            border-radius: 10px;
+            font-size: 1.15rem;
+            cursor: pointer;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            transition: all 0.2s ease;
+        }
+        .menu-toggle-btn:hover {
+            background: rgba(0, 240, 255, 0.2);
+            box-shadow: 0 0 12px rgba(0, 240, 255, 0.25);
+        }
+
+        .app-shell {
+            display: flex;
+            min-height: calc(100vh - 77px);
+        }
+
+        .sidebar {
+            width: 240px;
+            flex-shrink: 0;
+            background: rgba(8, 11, 22, 0.92);
+            border-right: 1px solid rgba(0, 240, 255, 0.14);
+            padding: 22px 14px;
+            display: flex;
+            flex-direction: column;
+            gap: 8px;
+            backdrop-filter: blur(18px);
+            transition: width 0.25s ease, padding 0.25s ease, opacity 0.2s ease;
+        }
+        .sidebar.collapsed {
+            width: 0;
+            padding: 0;
+            overflow: hidden;
+            border-right: none;
+            opacity: 0;
+        }
+
+        .sidebar-label {
+            font-size: 0.7rem;
+            font-family: var(--font-mono);
+            color: var(--text-muted);
+            letter-spacing: 1.5px;
+            text-transform: uppercase;
+            padding: 6px 12px 4px;
+        }
+
+        .nav-item {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 10px;
+            padding: 11px 14px;
+            border-radius: 12px;
+            color: var(--text-muted);
+            font-size: 0.92rem;
+            font-weight: 500;
+            cursor: pointer;
+            border: 1px solid transparent;
+            background: transparent;
+            transition: all 0.2s ease;
+            text-align: left;
+            width: 100%;
+        }
+        .nav-item:hover {
+            background: rgba(0, 240, 255, 0.07);
+            color: var(--text-primary);
+        }
+        .nav-item.active {
+            background: linear-gradient(90deg, rgba(0, 240, 255, 0.16), rgba(138, 43, 226, 0.12));
+            border-color: rgba(0, 240, 255, 0.35);
+            color: var(--cyan-neon);
+            box-shadow: 0 0 18px rgba(0, 240, 255, 0.08);
+        }
+
+        .nav-badge {
+            font-size: 0.68rem;
+            font-family: var(--font-mono);
+            padding: 2px 7px;
+            border-radius: 999px;
+            background: rgba(0, 255, 136, 0.16);
+            color: var(--green-active);
+        }
+
+        .workspace-area {
+            flex: 1;
+            min-width: 0;
+        }
+
+        .view-panel {
+            display: none;
+            padding: 28px 36px;
+            max-width: 1500px;
+            margin: 0 auto;
+        }
+        .view-panel.active {
+            display: block;
+        }
+
+        .section-heading {
+            font-size: 1.35rem;
+            font-weight: 700;
+            margin-bottom: 6px;
+            color: var(--text-primary);
+        }
+        .section-sub {
+            font-size: 0.86rem;
+            color: var(--text-muted);
+            margin-bottom: 22px;
+        }
+
+        .connections-grid {
+            display: grid;
+            grid-template-columns: repeat(auto-fill, minmax(340px, 1fr));
+            gap: 20px;
+        }
+
+        .conn-input {
+            width: 100%;
+            background: rgba(255, 255, 255, 0.05);
+            border: 1px solid rgba(255, 255, 255, 0.14);
+            border-radius: 10px;
+            padding: 9px 12px;
+            color: var(--text-primary);
+            font-size: 0.84rem;
+            font-family: var(--font-mono);
+            outline: none;
+            margin-top: 6px;
+        }
+        .conn-input:focus {
+            border-color: var(--cyan-neon);
+        }
+
+        .conn-field-label {
+            display: block;
+            font-size: 0.74rem;
+            color: var(--text-muted);
+            margin-top: 10px;
+        }
+
+        .conn-pill {
+            font-size: 0.7rem;
+            font-family: var(--font-mono);
+            padding: 3px 9px;
+            border-radius: 999px;
+            font-weight: 600;
+        }
+        .conn-pill.on { background: rgba(0, 255, 136, 0.18); color: #00ff88; }
+        .conn-pill.off { background: rgba(255, 255, 255, 0.08); color: var(--text-muted); }
+
+        @media (max-width: 900px) {
+            .sidebar {
+                position: fixed;
+                top: 77px;
+                left: 0;
+                bottom: 0;
+                z-index: 95;
+            }
+        }
     </style>
 </head>
 <body>
@@ -651,6 +818,7 @@
     <!-- Header -->
     <header>
         <div class="brand-container">
+            <button class="menu-toggle-btn" onclick="toggleSidebar()" title="Toggle Side Menu">☰</button>
             <div class="brand-icon">K</div>
             <div>
                 <div class="brand-title">KRONOS // CLONE CONTROL</div>
@@ -674,8 +842,30 @@
         </div>
     </header>
 
-    <!-- Main Content -->
-    <main>
+    <!-- App Shell: Side Menu Bar + Main Views -->
+    <div class="app-shell">
+        <aside class="sidebar" id="sidebar">
+            <div class="sidebar-label">Navigation</div>
+            <button class="nav-item active" id="nav-dashboard" onclick="switchView('dashboard')">
+                <span>🏠 Mission Control</span>
+            </button>
+            <button class="nav-item" id="nav-connections" onclick="switchView('connections')">
+                <span>🔌 Connections</span>
+                <span class="nav-badge" id="nav-conn-count">0</span>
+            </button>
+            <button class="nav-item" id="nav-settings" onclick="switchView('settings')">
+                <span>⚙️ Settings</span>
+            </button>
+
+            <div class="sidebar-label" style="margin-top: 18px;">Quick Links</div>
+            <a class="nav-item" href="/call" target="_blank" style="text-decoration: none;">
+                <span>📞 Free Voice Call</span>
+            </a>
+        </aside>
+
+        <div class="workspace-area">
+    <!-- Main Content (Mission Control View) -->
+    <main id="view-dashboard">
         <!-- LEFT PANEL: Mini Robot Hardware & Telemetry -->
         <div style="display: flex; flex-direction: column; gap: 24px;">
             <div class="card">
@@ -859,6 +1049,176 @@
             </div>
         </div>
     </main>
+
+    <!-- Connections View -->
+    <section id="view-connections" class="view-panel">
+        <div class="section-heading">🔌 Platform Connections</div>
+        <div class="section-sub">Connect WhatsApp, Email, Discord, LinkedIn, Google Calendar, and Job Platforms directly to KRONOS.</div>
+
+        <div class="connections-grid">
+            <!-- WhatsApp -->
+            <div class="card">
+                <div class="card-header">
+                    <div class="card-title">💬 WhatsApp Web</div>
+                    <span class="conn-pill off" id="conn-pill-wa">CHECKING...</span>
+                </div>
+                <div style="font-size: 0.82rem; color: var(--text-muted); margin-bottom: 12px;" id="conn-wa-info">
+                    Scan QR once to enable verified sending and 24/7 away auto-reply.
+                </div>
+                <div class="btn-row" style="gap: 8px; flex-wrap: wrap;">
+                    <button class="btn btn-secondary" onclick="waLogin()">📱 Open QR Login</button>
+                    <button class="btn btn-secondary" id="btn-wa-autoreply" onclick="waToggleAutoReply()">🤖 Enable Auto-Reply</button>
+                </div>
+                <div id="conn-wa-msg" style="font-size: 0.76rem; color: var(--cyan-neon); margin-top: 8px;"></div>
+            </div>
+
+            <!-- Email (Gmail + SMTP) -->
+            <div class="card">
+                <div class="card-header">
+                    <div class="card-title">✉️ Email (Gmail & SMTP)</div>
+                    <span class="conn-pill off" id="conn-pill-email">CHECKING...</span>
+                </div>
+                <div style="font-size: 0.82rem; color: var(--text-muted);" id="conn-email-info">
+                    Gmail OAuth2 + optional SMTP App Password.
+                </div>
+                <label class="conn-field-label">SMTP Host & Port</label>
+                <div style="display: flex; gap: 8px;">
+                    <input class="conn-input" id="smtp-host" placeholder="smtp.gmail.com" style="flex: 2;">
+                    <input class="conn-input" id="smtp-port" placeholder="587" style="flex: 1;">
+                </div>
+                <label class="conn-field-label">SMTP Email</label>
+                <input class="conn-input" id="smtp-user" placeholder="you@gmail.com">
+                <label class="conn-field-label">Gmail App Password (optional)</label>
+                <input class="conn-input" type="password" id="smtp-pass" placeholder="16-char app password">
+                <div class="btn-row" style="margin-top: 12px;">
+                    <button class="btn btn-secondary" onclick="saveSmtpConfig()">💾 Save Email Config</button>
+                </div>
+                <div id="conn-email-msg" style="font-size: 0.76rem; color: var(--cyan-neon); margin-top: 8px;"></div>
+            </div>
+
+            <!-- Discord -->
+            <div class="card">
+                <div class="card-header">
+                    <div class="card-title">🎮 Discord Bot</div>
+                    <span class="conn-pill off" id="conn-pill-discord">OFFLINE</span>
+                </div>
+                <div style="font-size: 0.82rem; color: var(--text-muted);">
+                    Paste your Discord Bot Token from the Discord Developer Portal.
+                </div>
+                <label class="conn-field-label">Bot Token</label>
+                <input class="conn-input" type="password" id="discord-token-input" placeholder="Paste Discord Bot Token...">
+                <div class="btn-row" style="margin-top: 12px; gap: 8px;">
+                    <button class="btn btn-secondary" onclick="connectDiscord()">🔗 Connect Discord</button>
+                    <button class="btn btn-secondary" onclick="disconnectPlatform('discord')">Disconnect</button>
+                </div>
+                <div id="conn-discord-msg" style="font-size: 0.76rem; color: var(--cyan-neon); margin-top: 8px;"></div>
+            </div>
+
+            <!-- Google Calendar -->
+            <div class="card">
+                <div class="card-header">
+                    <div class="card-title">📅 Google Calendar</div>
+                    <span class="conn-pill off" id="conn-pill-cal">CHECKING...</span>
+                </div>
+                <div style="font-size: 0.82rem; color: var(--text-muted); margin-bottom: 14px;">
+                    Authorize Google Calendar so KRONOS can read your daily schedule & meetings.
+                </div>
+                <div class="btn-row">
+                    <a class="btn btn-secondary" href="/api/calendar/auth" target="_blank" style="text-decoration: none;">
+                        🔗 Connect / Re-Auth Calendar
+                    </a>
+                </div>
+            </div>
+
+            <!-- LinkedIn -->
+            <div class="card">
+                <div class="card-header">
+                    <div class="card-title">💼 LinkedIn</div>
+                    <span class="conn-pill off" id="conn-pill-linkedin">OFFLINE</span>
+                </div>
+                <div style="font-size: 0.82rem; color: var(--text-muted);">
+                    Connect your LinkedIn OAuth2 Access Token for profile & inbox sync.
+                </div>
+                <label class="conn-field-label">OAuth2 Access Token</label>
+                <input class="conn-input" type="password" id="linkedin-token-input" placeholder="Paste LinkedIn Access Token...">
+                <div class="btn-row" style="margin-top: 12px; gap: 8px;">
+                    <button class="btn btn-secondary" onclick="connectLinkedIn()">🔗 Connect LinkedIn</button>
+                    <button class="btn btn-secondary" onclick="disconnectPlatform('linkedin')">Disconnect</button>
+                </div>
+                <div id="conn-linkedin-msg" style="font-size: 0.76rem; color: var(--cyan-neon); margin-top: 8px;"></div>
+            </div>
+        </div>
+
+        <div class="section-heading" style="margin-top: 32px;">🚀 Job Platforms</div>
+        <div class="section-sub">Connect your job portals so KRONOS knows your target roles and profile links.</div>
+        <div class="connections-grid" id="job-platforms-grid"></div>
+    </section>
+
+    <!-- Settings View -->
+    <section id="view-settings" class="view-panel">
+        <div class="section-heading">⚙️ KRONOS Settings</div>
+        <div class="section-sub">Configure voice behavior, memory window, and AI API keys.</div>
+
+        <div class="connections-grid">
+            <div class="card">
+                <div class="card-header">
+                    <div class="card-title">🎙️ Assistant & Voice Preferences</div>
+                </div>
+                <label class="conn-field-label">Assistant Name</label>
+                <input class="conn-input" id="set-assistant-name" value="KRONOS">
+                <label class="conn-field-label">Your Name</label>
+                <input class="conn-input" id="set-user-name" value="Krushna">
+                <label class="conn-field-label">Default Voice Mode</label>
+                <select class="conn-input" id="set-voice-mode">
+                    <option value="push_to_talk">Push-to-Talk (Permission Only)</option>
+                    <option value="wake_word">Wake Word ("Jarvis" / "Kronos")</option>
+                </select>
+                <label class="conn-field-label">Context Window Turns (4 - 40)</label>
+                <input class="conn-input" type="number" id="set-context-turns" min="4" max="40" value="20">
+                <label style="display: flex; align-items: center; gap: 8px; margin-top: 12px; font-size: 0.84rem; color: var(--text-primary); cursor: pointer;">
+                    <input type="checkbox" id="set-wa-boot" checked> Auto-start WhatsApp Auto-Reply on boot
+                </label>
+                <div class="btn-row" style="margin-top: 16px;">
+                    <button class="btn btn-secondary" onclick="saveSettings()">💾 Save Settings</button>
+                </div>
+                <div id="settings-msg" style="font-size: 0.78rem; color: var(--green-active); margin-top: 8px;"></div>
+            </div>
+
+            <div class="card">
+                <div class="card-header">
+                    <div class="card-title">🔑 AI Model API Keys</div>
+                </div>
+                <div style="font-size: 0.82rem; color: var(--text-muted);">
+                    Leave blank to keep existing key. Saved directly to `.env`.
+                </div>
+                <label class="conn-field-label">Gemini API Key (<span id="mask-gemini">not set</span>)</label>
+                <input class="conn-input" type="password" id="set-gemini-key" placeholder="Enter new Gemini API Key...">
+                <label class="conn-field-label">Groq API Key (<span id="mask-groq">not set</span>)</label>
+                <input class="conn-input" type="password" id="set-groq-key" placeholder="Enter new Groq API Key...">
+                <div class="btn-row" style="margin-top: 16px;">
+                    <button class="btn btn-secondary" onclick="saveSettings()">🔐 Update Keys</button>
+                </div>
+            </div>
+
+            <div class="card">
+                <div class="card-header">
+                    <div class="card-title">🧠 Memory & Diagnostics</div>
+                </div>
+                <div style="font-size: 0.86rem; color: var(--text-primary); margin-bottom: 12px;">
+                    Recent window turns: <strong id="mem-recent-count" style="color: var(--cyan-neon);">0</strong><br>
+                    Archived memory turns: <strong id="mem-archive-count" style="color: var(--cyan-neon);">0</strong>
+                </div>
+                <div class="btn-row">
+                    <button class="btn btn-secondary" onclick="clearKronosMemory()" style="border-color: rgba(255,0,85,0.4); color: #ff6b93;">
+                        🗑️ Clear Conversation Memory
+                    </button>
+                </div>
+                <div id="memory-msg" style="font-size: 0.78rem; color: var(--cyan-neon); margin-top: 8px;"></div>
+            </div>
+        </div>
+    </section>
+        </div> <!-- /.workspace-area -->
+    </div> <!-- /.app-shell -->
 
     <script>
         // ── Auth: No password prompts — KRONOS is a personal local assistant ──
@@ -1619,6 +1979,7 @@
         // Check telephony tunnel status and start live call polling on page load
         (async function checkTelephonyOnLoad() {
             startCallPolling();
+            loadConnections();
             try {
                 const res = await authFetch('/api/telephony/tunnel-status');
                 const data = await res.json();
@@ -1633,6 +1994,256 @@
                 }
             } catch (e) {}
         })();
+
+        // ── Side Menu Navigation, Connections & Settings Logic ──
+        let waAutoReplyState = false;
+
+        function toggleSidebar() {
+            const sb = document.getElementById('sidebar');
+            if (sb) sb.classList.toggle('collapsed');
+        }
+
+        function switchView(viewName) {
+            const views = {
+                dashboard: document.getElementById('view-dashboard'),
+                connections: document.getElementById('view-connections'),
+                settings: document.getElementById('view-settings'),
+            };
+            const navs = {
+                dashboard: document.getElementById('nav-dashboard'),
+                connections: document.getElementById('nav-connections'),
+                settings: document.getElementById('nav-settings'),
+            };
+
+            Object.keys(views).forEach(k => {
+                if (views[k]) {
+                    if (k === 'dashboard') {
+                        views[k].style.display = (k === viewName) ? 'grid' : 'none';
+                    } else {
+                        views[k].classList.toggle('active', k === viewName);
+                    }
+                }
+                if (navs[k]) navs[k].classList.toggle('active', k === viewName);
+            });
+
+            if (viewName === 'connections') loadConnections();
+            if (viewName === 'settings') loadSettings();
+        }
+
+        function setPill(id, connected, labelOn = 'CONNECTED', labelOff = 'OFFLINE') {
+            const el = document.getElementById(id);
+            if (!el) return;
+            el.innerText = connected ? labelOn : labelOff;
+            el.className = 'conn-pill ' + (connected ? 'on' : 'off');
+        }
+
+        async function loadConnections() {
+            try {
+                const res = await authFetch('/api/connections/status');
+                const data = await res.json();
+                let count = 0;
+
+                // WhatsApp
+                const wa = data.whatsapp || {};
+                if (wa.connected) count++;
+                waAutoReplyState = !!wa.auto_reply_enabled;
+                setPill('conn-pill-wa', wa.connected, wa.live ? 'LIVE' : 'SAVED', 'NOT LOGGED IN');
+                document.getElementById('conn-wa-info').innerText =
+                    `Session: ${wa.connected ? 'Active' : 'Needs QR scan'} • Auto-Reply: ${waAutoReplyState ? 'ON' : 'OFF'} • Contacts: ${wa.contacts_count || 0}`;
+                document.getElementById('btn-wa-autoreply').innerText =
+                    waAutoReplyState ? '⏸️ Pause Auto-Reply' : '🤖 Enable Auto-Reply';
+
+                // Email
+                const em = data.email || {};
+                if (em.connected) count++;
+                setPill('conn-pill-email', em.connected, 'CONNECTED', 'SETUP NEEDED');
+                document.getElementById('conn-email-info').innerText =
+                    `Gmail OAuth: ${em.gmail_oauth ? 'Ready (' + (em.gmail_account || 'connected') + ')' : 'Not authorized'} • SMTP: ${em.smtp_ready ? 'Configured' : 'Using Gmail API fallback'}`;
+                if (em.smtp_host) document.getElementById('smtp-host').value = em.smtp_host;
+                if (em.smtp_port) document.getElementById('smtp-port').value = em.smtp_port;
+                if (em.smtp_user) document.getElementById('smtp-user').value = em.smtp_user;
+
+                // Discord
+                const dc = data.discord || {};
+                if (dc.connected) count++;
+                setPill('conn-pill-discord', dc.connected, 'CONNECTED', dc.token_configured ? 'TOKEN SAVED' : 'OFFLINE');
+
+                // Calendar
+                const cal = data.calendar || {};
+                if (cal.connected) count++;
+                setPill('conn-pill-cal', cal.connected, 'AUTHORIZED', 'AUTH NEEDED');
+
+                // LinkedIn
+                const li = data.linkedin || {};
+                if (li.connected) count++;
+                setPill('conn-pill-linkedin', li.connected, 'CONNECTED', li.token_configured ? 'TOKEN SAVED' : 'OFFLINE');
+
+                // Job platforms
+                const jobsGrid = document.getElementById('job-platforms-grid');
+                const jobs = data.job_platforms || {};
+                jobsGrid.innerHTML = '';
+                Object.keys(jobs).forEach(key => {
+                    const jp = jobs[key];
+                    if (jp.connected) count++;
+                    const card = document.createElement('div');
+                    card.className = 'card';
+                    card.innerHTML = `
+                        <div class="card-header">
+                            <div class="card-title">${jp.name}</div>
+                            <span class="conn-pill ${jp.connected ? 'on' : 'off'}">${jp.connected ? 'CONNECTED' : 'NOT SET'}</span>
+                        </div>
+                        <label class="conn-field-label">Profile / Portfolio URL</label>
+                        <input class="conn-input" id="jp-url-${key}" value="${(jp.profile_url || '').replace(/"/g, '&quot;')}" placeholder="https://...">
+                        <label class="conn-field-label">Target Role / Keywords</label>
+                        <input class="conn-input" id="jp-role-${key}" value="${(jp.target_role || '').replace(/"/g, '&quot;')}" placeholder="e.g. Python AI Engineer">
+                        <div class="btn-row" style="margin-top: 12px; gap: 8px;">
+                            <button class="btn btn-secondary" onclick="saveJobPlatform('${key}')">🔗 Save & Connect</button>
+                            <button class="btn btn-secondary" onclick="disconnectPlatform('${key}')">Disconnect</button>
+                        </div>
+                        <div id="jp-msg-${key}" style="font-size: 0.75rem; color: var(--cyan-neon); margin-top: 6px;"></div>
+                    `;
+                    jobsGrid.appendChild(card);
+                });
+
+                document.getElementById('nav-conn-count').innerText = String(count);
+            } catch (e) {}
+        }
+
+        async function waLogin() {
+            const msg = document.getElementById('conn-wa-msg');
+            msg.innerText = '⏳ Opening WhatsApp Web QR window...';
+            try {
+                const res = await authFetch('/api/whatsapp/login');
+                const data = await res.json();
+                msg.innerText = data.message || 'Window opened.';
+                loadConnections();
+            } catch (e) {
+                msg.innerText = '❌ Failed to open WhatsApp login.';
+            }
+        }
+
+        async function waToggleAutoReply() {
+            const endpoint = waAutoReplyState ? '/api/whatsapp/auto-reply/stop' : '/api/whatsapp/auto-reply/start';
+            const res = await authFetch(endpoint, { method: 'POST' });
+            const data = await res.json();
+            document.getElementById('conn-wa-msg').innerText = data.message || 'Updated.';
+            loadConnections();
+        }
+
+        async function saveSmtpConfig() {
+            const msg = document.getElementById('conn-email-msg');
+            const payload = {
+                platform: 'smtp',
+                fields: {
+                    smtp_host: document.getElementById('smtp-host').value,
+                    smtp_port: document.getElementById('smtp-port').value,
+                    smtp_user: document.getElementById('smtp-user').value,
+                    smtp_password: document.getElementById('smtp-pass').value,
+                }
+            };
+            const res = await authFetch('/api/connections/connect', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify(payload)
+            });
+            const data = await res.json();
+            msg.innerText = data.message || data.detail || 'Saved.';
+            loadConnections();
+        }
+
+        async function connectDiscord() {
+            const msg = document.getElementById('conn-discord-msg');
+            const token = document.getElementById('discord-token-input').value.trim();
+            const res = await authFetch('/api/connections/connect', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ platform: 'discord', fields: { bot_token: token } })
+            });
+            const data = await res.json();
+            msg.innerText = data.message || data.detail || 'Updated.';
+            loadConnections();
+        }
+
+        async function connectLinkedIn() {
+            const msg = document.getElementById('conn-linkedin-msg');
+            const token = document.getElementById('linkedin-token-input').value.trim();
+            const res = await authFetch('/api/connections/connect', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ platform: 'linkedin', fields: { access_token: token } })
+            });
+            const data = await res.json();
+            msg.innerText = data.message || data.detail || 'Updated.';
+            loadConnections();
+        }
+
+        async function saveJobPlatform(key) {
+            const res = await authFetch('/api/connections/connect', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({
+                    platform: key,
+                    fields: {
+                        profile_url: document.getElementById(`jp-url-${key}`).value,
+                        target_role: document.getElementById(`jp-role-${key}`).value,
+                        connected: true
+                    }
+                })
+            });
+            const data = await res.json();
+            const msgEl = document.getElementById(`jp-msg-${key}`);
+            if (msgEl) msgEl.innerText = data.message || 'Saved.';
+            loadConnections();
+        }
+
+        async function disconnectPlatform(platform) {
+            await authFetch(`/api/connections/disconnect/${platform}`, { method: 'POST' });
+            loadConnections();
+        }
+
+        async function loadSettings() {
+            try {
+                const res = await authFetch('/api/settings');
+                const d = await res.json();
+                document.getElementById('set-assistant-name').value = d.assistant_name || 'KRONOS';
+                document.getElementById('set-user-name').value = d.user_name || 'Krushna';
+                document.getElementById('set-voice-mode').value = d.default_voice_mode || 'push_to_talk';
+                document.getElementById('set-context-turns').value = d.context_window_turns || 20;
+                document.getElementById('set-wa-boot').checked = d.whatsapp_auto_reply_on_boot !== false;
+                document.getElementById('mask-gemini').innerText = d.gemini_api_key_masked || 'not set';
+                document.getElementById('mask-groq').innerText = d.groq_api_key_masked || 'not set';
+                document.getElementById('mem-recent-count').innerText = d.memory_recent_turns ?? 0;
+                document.getElementById('mem-archive-count').innerText = d.memory_archived_turns ?? 0;
+            } catch (e) {}
+        }
+
+        async function saveSettings() {
+            const payload = {
+                assistant_name: document.getElementById('set-assistant-name').value,
+                user_name: document.getElementById('set-user-name').value,
+                default_voice_mode: document.getElementById('set-voice-mode').value,
+                context_window_turns: parseInt(document.getElementById('set-context-turns').value || '20', 10),
+                whatsapp_auto_reply_on_boot: document.getElementById('set-wa-boot').checked,
+                gemini_api_key: document.getElementById('set-gemini-key').value,
+                groq_api_key: document.getElementById('set-groq-key').value,
+            };
+            const res = await authFetch('/api/settings', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify(payload)
+            });
+            if (res.ok) {
+                document.getElementById('settings-msg').innerText = '✅ Settings saved!';
+                loadSettings();
+            }
+        }
+
+        async function clearKronosMemory() {
+            const res = await authFetch('/api/settings/clear-memory', { method: 'POST' });
+            const d = await res.json();
+            document.getElementById('memory-msg').innerText = d.message || 'Memory cleared.';
+            loadSettings();
+        }
     </script>
 </body>
 </html>
