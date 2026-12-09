@@ -95,6 +95,7 @@ async def lifespan(app: FastAPI):
             remote_url = None
             if getattr(settings, "REMOTE_ACCESS_ON_BOOT", False):
                 try:
+                    # pyrefly: ignore[missing-import]
                     from pyngrok import ngrok
                     for t in ngrok.get_tunnels():
                         ngrok.disconnect(t.public_url)
@@ -173,6 +174,19 @@ app.include_router(robot_router)
 app.include_router(calendar_router)
 app.include_router(whatsapp_router)
 app.include_router(connections_router)
+
+
+@app.get("/manifest.json", tags=["Dashboard"])
+async def web_app_manifest():
+    """Serve PWA manifest so KRONOS opens cleanly as a standalone desktop/mobile app."""
+    return {
+        "name": "KRONOS // AI Clone Control",
+        "short_name": "KRONOS",
+        "start_url": "/",
+        "display": "standalone",
+        "background_color": "#060810",
+        "theme_color": "#00f0ff",
+    }
 
 
 @app.get("/dashboard", response_class=HTMLResponse, tags=["Dashboard"])
