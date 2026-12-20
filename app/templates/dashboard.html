@@ -913,7 +913,14 @@
         <div class="card" style="align-items: center; height: 100%; min-height: 0;">
             <div class="card-header" style="width: 100%; display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 8px;">
                 <div class="card-title">🎙️ Hearing & Voice Loop</div>
-                <div style="display: flex; gap: 8px; align-items: center;">
+                <div style="display: flex; gap: 8px; align-items: center; flex-wrap: wrap;">
+                    <select id="response-language-select" onchange="onLanguageChange()" title="Response Language"
+                            style="background: rgba(0,240,255,0.08); border: 1px solid rgba(0,240,255,0.3); color: var(--cyan-neon); font-family: var(--font-mono); font-size: 0.72rem; padding: 4px 8px; border-radius: 6px; outline: none; cursor: pointer;">
+                        <option value="auto" selected>🌐 Auto</option>
+                        <option value="english">🇬🇧 English</option>
+                        <option value="hinglish">🇮🇳 Hinglish</option>
+                        <option value="hindi">🇮🇳 Hindi</option>
+                    </select>
                     <select id="voice-activation-mode" onchange="onVoiceModeChange()" title="Activation Mode"
                             style="background: rgba(0,240,255,0.08); border: 1px solid rgba(0,240,255,0.3); color: var(--cyan-neon); font-family: var(--font-mono); font-size: 0.72rem; padding: 4px 8px; border-radius: 6px; outline: none; cursor: pointer;">
                         <option value="push_to_talk" selected>🔒 Push-to-Talk (Safe / Permission Only)</option>
@@ -1179,6 +1186,13 @@
                     <option value="push_to_talk">Push-to-Talk (Permission Only)</option>
                     <option value="wake_word">Wake Word ("Jarvis" / "Kronos")</option>
                 </select>
+                <label class="conn-field-label">Response Language</label>
+                <select class="conn-input" id="set-response-language">
+                    <option value="auto">Auto (Match User)</option>
+                    <option value="english">English Only</option>
+                    <option value="hinglish">Hinglish (Roman Script)</option>
+                    <option value="hindi">Hindi</option>
+                </select>
                 <label class="conn-field-label">Context Window Turns (4 - 40)</label>
                 <input class="conn-input" type="number" id="set-context-turns" min="4" max="40" value="20">
                 <label class="conn-field-label">Mobile Push Topic (ntfy.sh app)</label>
@@ -1335,7 +1349,42 @@
         // ── Voice Activation & Permission Controller ──
         // Solves unwanted auto-detection: KRONOS only listens when explicitly permitted.
         let currentVoiceMode = 'push_to_talk'; // 'push_to_talk' (default safe) or 'wake_word'
+        let currentLanguage = 'auto';
         let recognition = null;
+
+        function applyLanguageSetting(lang) {
+            currentLanguage = lang || 'auto';
+            const topSel = document.getElementById('response-language-select');
+            const setSel = document.getElementById('set-response-language');
+            if (topSel) topSel.value = currentLanguage;
+            if (setSel) setSel.value = currentLanguage;
+            if (recognition) {
+                recognition.lang = (currentLanguage === 'english') ? 'en-IN' : 'hi-IN';
+            }
+        }
+
+        async function onLanguageChange() {
+            const topSel = document.getElementById('response-language-select');
+            const lang = topSel ? topSel.value : 'auto';
+            applyLanguageSetting(lang);
+            try {
+                const cur = await (await authFetch('/api/settings')).json();
+                await authFetch('/api/settings', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({
+                        assistant_name: cur.assistant_name || 'KRONOS',
+                        user_name: cur.user_name || 'Krushna',
+                        default_voice_mode: cur.default_voice_mode || 'push_to_talk',
+                        response_language: currentLanguage,
+                        context_window_turns: cur.context_window_turns || 20,
+                        whatsapp_auto_reply_on_boot: cur.whatsapp_auto_reply_on_boot !== false,
+                        remote_access_on_boot: !!cur.remote_access_on_boot,
+                        ntfy_topic: cur.ntfy_topic || '',
+                    })
+                });
+            } catch (e) {}
+        }
         // isManuallyMuted removed — unified into 'isMuted' (declared in toggleMute section)
 
         const WAKE_WORDS = [
@@ -1384,7 +1433,7 @@
             recognition = new SpeechRec();
             recognition.continuous = false; // Never run endless unmanaged loops
             recognition.interimResults = false;
-            recognition.lang = 'hi-IN'; // Hinglish / Hindi
+            recognition.lang = (currentLanguage === 'english') ? 'en-IN' : 'hi-IN';
 
             recognition.onstart = () => {
                 isListening = true;
@@ -1718,7 +1767,7 @@
                 const resp = await authFetch('/api/chat/ask-stream', {
                     method: 'POST',
                     headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify({ message: query, channel: 'voice' })
+                    body: JSON.stringify({ message: query, channel: 'voice', language: currentLanguage })
                 });
 
                 if (resp.ok && resp.body) {
@@ -1992,6 +2041,7 @@
         (async function checkTelephonyOnLoad() {
             startCallPolling();
             loadConnections();
+            loadSettings();
             try {
                 const bRes = await authFetch('/api/briefing');
                 if (bRes.ok) {
@@ -2229,6 +2279,7 @@
                 document.getElementById('set-assistant-name').value = d.assistant_name || 'KRONOS';
                 document.getElementById('set-user-name').value = d.user_name || 'Krushna';
                 document.getElementById('set-voice-mode').value = d.default_voice_mode || 'push_to_talk';
+                applyLanguageSetting(d.response_language || 'auto');
                 document.getElementById('set-context-turns').value = d.context_window_turns || 20;
                 document.getElementById('set-wa-boot').checked = d.whatsapp_auto_reply_on_boot !== false;
                 document.getElementById('set-remote-boot').checked = !!d.remote_access_on_boot;
@@ -2245,6 +2296,7 @@
                 assistant_name: document.getElementById('set-assistant-name').value,
                 user_name: document.getElementById('set-user-name').value,
                 default_voice_mode: document.getElementById('set-voice-mode').value,
+                response_language: document.getElementById('set-response-language').value,
                 context_window_turns: parseInt(document.getElementById('set-context-turns').value || '20', 10),
                 whatsapp_auto_reply_on_boot: document.getElementById('set-wa-boot').checked,
                 remote_access_on_boot: document.getElementById('set-remote-boot').checked,

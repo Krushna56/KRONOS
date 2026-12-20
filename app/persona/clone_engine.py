@@ -43,12 +43,18 @@ class CloneEngine:
         incoming_message: str,
         channel: str = "voice",  # "voice", "call", "discord", "telegram"
         caller_name: Optional[str] = None,
-        context: Optional[str] = None
+        context: Optional[str] = None,
+        language: Optional[str] = None,
     ) -> str:
         """
         Generate a reply matching the user's tone.
         """
         system_prompt = self.profile.to_system_prompt_directive()
+        if channel in ("voice", "chat"):
+            from app.api.routes.connections_routes import build_language_directive
+            lang_dir = build_language_directive(language)
+            if lang_dir:
+                system_prompt += f"\n{lang_dir}"
 
         # Add channel-specific context
         if channel == "call":

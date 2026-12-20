@@ -230,6 +230,7 @@ elif hasattr(sys.stdout, 'buffer'):
 class AskRequest(BaseModel):
     message: str
     channel: Optional[str] = "voice"
+    language: Optional[str] = None
 
 @router.post("/ask")
 async def ask_clone(request: AskRequest):
@@ -243,7 +244,8 @@ async def ask_clone(request: AskRequest):
         reply = await asyncio.wait_for(
             clone_engine.generate_reply(
                 incoming_message=request.message,
-                channel=request.channel or "voice"
+                channel=request.channel or "voice",
+                language=request.language,
             ),
             timeout=30
         )
@@ -353,7 +355,11 @@ async def ask_clone_stream(request: AskRequest):
             logger.warning(f"Failed to fetch Gmail context for stream: {e}")
 
         if gemini_key:
+            from app.api.routes.connections_routes import build_language_directive
             system = clone_engine.profile.to_system_prompt_directive()
+            lang_dir = build_language_directive(request.language)
+            if lang_dir:
+                system += f"\n{lang_dir}"
             system += "\n" + conversation_memory.build_memory_directive(request.message)
             if request.channel == "call":
                 system += "\n[CALL SCENARIO]: Be very brief and conversational."
@@ -415,7 +421,8 @@ async def ask_clone_stream(request: AskRequest):
         if not streamed:
             full_reply = await clone_engine.generate_reply(
                 incoming_message=request.message,
-                channel=request.channel or "voice"
+                channel=request.channel or "voice",
+                language=request.language,
             )
             logger.info(f"ðŸ¤– [FALLBACK STREAM]: \"{full_reply}\"")
             words = full_reply.split(" ")

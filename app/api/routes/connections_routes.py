@@ -39,10 +39,44 @@ DEFAULT_APP_SETTINGS = {
     "assistant_name": "KRONOS",
     "user_name": "Krushna",
     "default_voice_mode": "push_to_talk",
+    "response_language": "auto",
     "tts_enabled": True,
     "whatsapp_auto_reply_on_boot": True,
     "context_window_turns": 20,
 }
+
+SUPPORTED_LANGUAGES = ("auto", "english", "hinglish", "hindi")
+
+
+def get_response_language(override: str | None = None) -> str:
+    """Return active response language ('auto', 'english', 'hinglish', or 'hindi')."""
+    if override and override.strip().lower() in SUPPORTED_LANGUAGES:
+        return override.strip().lower()
+    cfg = _load_json(SETTINGS_PATH, DEFAULT_APP_SETTINGS)
+    lang = str(cfg.get("response_language", "auto")).strip().lower()
+    return lang if lang in SUPPORTED_LANGUAGES else "auto"
+
+
+def build_language_directive(override: str | None = None) -> str:
+    """Return strict system-prompt instruction for the selected response language."""
+    lang = get_response_language(override)
+    if lang == "english":
+        return (
+            "[STRICT LANGUAGE DIRECTIVE]: The user has selected ENGLISH mode. "
+            "You MUST respond ONLY in clear, polished English, even if the user's message "
+            "is written in Hindi, Hinglish, or Devanagari script. Do NOT use Hindi or Hinglish words."
+        )
+    if lang == "hinglish":
+        return (
+            "[STRICT LANGUAGE DIRECTIVE]: The user has selected HINGLISH mode. "
+            "Respond in polished Roman-script Hinglish (never Devanagari script)."
+        )
+    if lang == "hindi":
+        return (
+            "[STRICT LANGUAGE DIRECTIVE]: The user has selected HINDI mode. "
+            "Respond in natural, polite Hindi."
+        )
+    return ""
 
 
 def _upsert_env_vars(updates: Dict[str, str]) -> None:
@@ -121,6 +155,7 @@ class AppSettingsRequest(BaseModel):
     assistant_name: str = "KRONOS"
     user_name: str = "Krushna"
     default_voice_mode: str = "push_to_talk"
+    response_language: str = "auto"
     tts_enabled: bool = True
     whatsapp_auto_reply_on_boot: bool = True
     context_window_turns: int = 20
@@ -302,6 +337,7 @@ async def save_app_settings(req: AppSettingsRequest):
         "assistant_name": req.assistant_name.strip() or "KRONOS",
         "user_name": req.user_name.strip() or "Krushna",
         "default_voice_mode": req.default_voice_mode if req.default_voice_mode in ("push_to_talk", "wake_word") else "push_to_talk",
+        "response_language": req.response_language.strip().lower() if req.response_language.strip().lower() in SUPPORTED_LANGUAGES else "auto",
         "tts_enabled": bool(req.tts_enabled),
         "whatsapp_auto_reply_on_boot": bool(req.whatsapp_auto_reply_on_boot),
         "context_window_turns": max(4, min(40, int(req.context_window_turns))),
