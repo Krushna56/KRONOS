@@ -44,6 +44,13 @@
             android:layout_height="wrap_content"
             android:layout_marginTop="8dp"
             android:text="Grant Notification Access (1-Time)" />
+
+        <Button
+            android:id="@+id/btnCheckUpdate"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="6dp"
+            android:text="🔄 Check &amp; Install App Update" />
     </LinearLayout>
 
     <!-- Server URL + Gemini API Key -->

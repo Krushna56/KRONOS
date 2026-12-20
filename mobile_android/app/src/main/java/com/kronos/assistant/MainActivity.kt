@@ -17,8 +17,15 @@ import android.widget.Toast
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.ContextCompat
+import androidx.core.content.FileProvider
 import androidx.lifecycle.lifecycleScope
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import org.json.JSONObject
+import java.io.File
 import java.net.URLEncoder
 import java.util.Locale
 
@@ -61,6 +68,7 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
 
         val switchAuto = findViewById<Switch>(R.id.switchAutoReply)
         val btnGrantNotif = findViewById<Button>(R.id.btnGrantNotif)
+        val btnCheckUpdate = findViewById<Button>(R.id.btnCheckUpdate)
         val etServerUrl = findViewById<EditText>(R.id.etServerUrl)
         val etGeminiKey = findViewById<EditText>(R.id.etGeminiKey)
         val btnSaveConfig = findViewById<Button>(R.id.btnSaveConfig)
@@ -82,6 +90,10 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
 
         btnGrantNotif.setOnClickListener {
             startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS))
+        }
+
+        btnCheckUpdate.setOnClickListener {
+            checkAndInstallUpdate(btnCheckUpdate)
         }
 
         btnSaveConfig.setOnClickListener {
@@ -212,6 +224,77 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
             }
         }
         return null
+    }
+
+    private fun checkAndInstallUpdate(btn: Button) {
+        if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.O &&
+            !packageManager.canRequestPackageInstalls()
+        ) {
+            Toast.makeText(this, "Allow 'Install unknown apps' for KRONOS, then tap Update again.", Toast.LENGTH_LONG).show()
+            startActivity(
+                Intent(
+                    Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
+                    Uri.parse("package:$packageName")
+                )
+            )
+            return
+        }
+
+        btn.isEnabled = false
+        btn.text = "⏳ Downloading latest KRONOS APK..."
+        lifecycleScope.launch {
+            try {
+                val apkFile = withContext(Dispatchers.IO) {
+                    val http = OkHttpClient()
+                    val apiReq = Request.Builder()
+                        .url("https://api.github.com/repos/Krushna56/KRONOS/releases/tags/kronos-latest")
+                        .header("Accept", "application/vnd.github+json")
+                        .build()
+                    val downloadUrl = http.newCall(apiReq).execute().use { resp ->
+                        if (!resp.isSuccessful) throw RuntimeException("GitHub Release HTTP ${resp.code}")
+                        val json = JSONObject(resp.body?.string() ?: "{}")
+                        val assets = json.optJSONArray("assets")
+                        var found: String? = null
+                        if (assets != null) {
+                            for (i in 0 until assets.length()) {
+                                val a = assets.getJSONObject(i)
+                                if (a.optString("name").endsWith(".apk")) {
+                                    found = a.optString("browser_download_url")
+                                    break
+                                }
+                            }
+                        }
+                        found ?: throw RuntimeException("No APK asset found in latest release.")
+                    }
+
+                    val outFile = File(cacheDir, "kronos-update.apk")
+                    val dlReq = Request.Builder().url(downloadUrl).build()
+                    http.newCall(dlReq).execute().use { resp ->
+                        if (!resp.isSuccessful) throw RuntimeException("Download HTTP ${resp.code}")
+                        resp.body?.byteStream()?.use { input ->
+                            outFile.outputStream().use { output -> input.copyTo(output) }
+                        }
+                    }
+                    outFile
+                }
+
+                val uri = FileProvider.getUriForFile(
+                    this@MainActivity,
+                    "$packageName.fileprovider",
+                    apkFile
+                )
+                val installIntent = Intent(Intent.ACTION_VIEW).apply {
+                    setDataAndType(uri, "application/vnd.android.package-archive")
+                    addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
+                }
+                startActivity(installIntent)
+            } catch (e: Exception) {
+                Toast.makeText(this@MainActivity, "Update failed: ${e.message}", Toast.LENGTH_LONG).show()
+            } finally {
+                btn.isEnabled = true
+                btn.text = "🔄 Check & Install App Update"
+            }
+        }
     }
 
     private fun appendLog(who: String, text: String) {
