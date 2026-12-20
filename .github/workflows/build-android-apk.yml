@@ -22,8 +22,11 @@ jobs:
           distribution: 'temurin'
           java-version: '17'
 
-      - name: Setup Android SDK
-        uses: android-actions/setup-android@v3
+      - name: Accept Android SDK Licenses & Ensure API 34
+        run: |
+          SDK_BIN=$(ls -d ${ANDROID_HOME}/cmdline-tools/*/bin | head -n 1)
+          yes | "${SDK_BIN}/sdkmanager" --licenses > /dev/null 2>&1 || true
+          "${SDK_BIN}/sdkmanager" "platforms;android-34" "build-tools;34.0.0"
 
       - name: Setup Gradle
         uses: gradle/actions/setup-gradle@v4
