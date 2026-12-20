@@ -14,6 +14,7 @@ from typing import Optional
 from urllib.parse import quote_plus
 
 from app.core.logger import logger
+from app.services.file_automation_service import is_file_command_intent, try_handle_file_command
 
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
 DESKTOP_DIR = Path.home() / "Desktop"
@@ -128,7 +129,10 @@ def _safe_target_path(raw_path: str) -> Path:
 
 
 def is_system_command_intent(message: str) -> bool:
-    """Return True if user asks to open browser/YouTube/Spotify/app or create/edit a local file."""
+    """Return True if user asks to open browser/YouTube/Spotify/app or read/create/edit a local file."""
+    if is_file_command_intent(message):
+        return True
+
     q = _normalize_command_text(message).lower()
     open_words = ("open", "kholo", "start", "launch", "play", "chalu karo")
     targets = (
@@ -139,8 +143,6 @@ def is_system_command_intent(message: str) -> bool:
     if any(re.search(rf"\b{re.escape(w)}\b", q) for w in open_words) and any(t in q for t in targets):
         return True
 
-    if re.search(r"\b(create|make|write|edit|update)\s+(?:a\s+)?file\b", q):
-        return True
     return False
 
 
@@ -189,9 +191,13 @@ def _extract_media_query(normalized_msg: str, platform: str) -> str:
 
 
 async def try_handle_system_command(user_message: str) -> Optional[str]:
-    """Execute safe browser, YouTube, Spotify, app-launch, or file create/edit commands."""
+    """Execute safe browser, YouTube, Spotify, app-launch, or file read/create/edit commands."""
     if not is_system_command_intent(user_message):
         return None
+
+    file_reply = await try_handle_file_command(user_message)
+    if file_reply:
+        return file_reply
 
     norm_msg = _normalize_command_text(user_message)
     q = norm_msg.lower()
@@ -245,27 +251,5 @@ async def try_handle_system_command(user_message: str) -> Optional[str]:
         if re.search(rf"\b{re.escape(app_key)}\b", q):
             _launch_app(app_key)
             return f"Done, sir. Launched **{app_key.title()}** on your machine."
-
-    # 7. Create / edit file safely inside workspace or Desktop
-    file_match = re.search(
-        r"\b(?:create|make|write|edit|update)\s+(?:a\s+)?file\s+([^\s]+)(?:\s+(?:with|content|text|likho)\s+(.+))?",
-        norm_msg,
-        re.IGNORECASE | re.DOTALL,
-    )
-    if file_match:
-        raw_path = file_match.group(1)
-        content = (file_match.group(2) or "").strip()
-        try:
-            target = _safe_target_path(raw_path)
-            target.parent.mkdir(parents=True, exist_ok=True)
-            is_append = q.startswith(("edit", "update")) and target.exists()
-            if is_append and content:
-                prev = target.read_text(encoding="utf-8")
-                target.write_text(prev + ("\n" if prev and not prev.endswith("\n") else "") + content, encoding="utf-8")
-                return f"Done, sir. Appended content to `{target}`."
-            target.write_text(content, encoding="utf-8")
-            return f"Done, sir. Created/updated file `{target}`."
-        except Exception as e:
-            return f"❌ Could not modify file `{raw_path}`, sir: {e}"
 
     return None
