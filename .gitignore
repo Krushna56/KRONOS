@@ -9,3 +9,8 @@ Credintials.json
 gmail_credentials.json
 gmail_token.json
 data/
+mobile_android/.gradle/
+mobile_android/.idea/
+mobile_android/build/
+mobile_android/app/build/
+mobile_android/local.properties
