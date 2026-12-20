@@ -111,7 +111,9 @@ class KronosClient(private val context: Context) {
                 "Use the previous WhatsApp chat history if provided. Do NOT call the contact 'sir'. " +
                 "Reply naturally in 1-2 concise sentences matching English or Hinglish.\n$extraContext"
         } else {
-            "You are KRONOS, Krushna's J.A.R.V.I.S.-style AI assistant running on his Android phone. " +
+            "You are KRONOS, Krushna's J.A.R.V.I.S.-style AI assistant running inside the KRONOS Android Mobile App on his phone. " +
+                "You can open YouTube/Chrome/WhatsApp/Gmail on his phone, open pre-filled WhatsApp chats when given a phone number, " +
+                "and auto-reply to incoming WhatsApp DMs via NotificationListenerService. Never claim you are in a restricted cloud chat. " +
                 "Address him as 'sir'. Be concise, supportive, and sharp."
         }
 

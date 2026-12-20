@@ -121,7 +121,7 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
     private fun handleUserMessage(msg: String) {
         appendLog("You", msg)
 
-        // Local Android phone app / browser launcher
+        // Local Android phone WhatsApp send / app / browser launcher
         val localActionReply = tryLocalPhoneIntent(msg)
         if (localActionReply != null) {
             appendLog("KRONOS", localActionReply)
@@ -138,6 +138,37 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
 
     private fun tryLocalPhoneIntent(msg: String): String? {
         val q = msg.lowercase().trim()
+
+        // 1. Send WhatsApp message on Android phone
+        val isWaSend = (q.contains("whatsapp") || q.contains("wp")) &&
+            (q.contains("send") || q.contains("bhej") || q.contains("msg") || q.contains("message") || q.contains("karo") || q.contains("text"))
+        if (isWaSend) {
+            val phoneMatch = Regex("(\\+?\\d[\\d\\s\\-]{8,16}\\d)").find(msg)
+            if (phoneMatch == null) {
+                return "Please include your friend's phone number (e.g. +919876543210) so I can open their WhatsApp chat, sir."
+            }
+            var digits = phoneMatch.value.replace(Regex("\\D"), "")
+            if (digits.length == 10) digits = "91$digits"
+
+            var body = msg.replace(phoneMatch.value, "")
+                .replace(Regex("(?i)\\b(send|whatsapp|wp|msg|message|to|ko|pe|par|karo|bhejo|bhej|saying|bol|likho|that|friend|frnd)\\b"), " ")
+                .replace(Regex("\\s+"), " ")
+                .trim()
+            if (body.isBlank()) body = "Hello!"
+
+            val waUri = Uri.parse("https://api.whatsapp.com/send?phone=$digits&text=${URLEncoder.encode(body, "UTF-8")}")
+            val intent = Intent(Intent.ACTION_VIEW, waUri).apply {
+                setPackage("com.whatsapp")
+            }
+            return try {
+                startActivity(intent)
+                "Opened WhatsApp chat for +$digits with \"$body\", sir. Tap Send in WhatsApp to deliver."
+            } catch (_: Exception) {
+                startActivity(Intent(Intent.ACTION_VIEW, waUri))
+                "Opened WhatsApp link for +$digits, sir."
+            }
+        }
+
         val isOpen = q.contains("open ") || q.contains("kholo") || q.contains("play ")
         if (!isOpen) return null
 
