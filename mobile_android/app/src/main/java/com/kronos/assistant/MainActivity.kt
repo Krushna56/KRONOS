@@ -169,7 +169,7 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
             }
         }
 
-        val isOpen = q.contains("open ") || q.contains("kholo") || q.contains("play ")
+        val isOpen = q.contains("open ") || q.contains("kholo") || q.contains("play ") || q.contains("launch ")
         if (!isOpen) return null
 
         if (q.contains("youtube")) {
@@ -186,18 +186,29 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
             startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://www.google.com")))
             return "Opened browser on your phone, sir."
         }
-        if (q.contains("whatsapp")) {
-            val launch = packageManager.getLaunchIntentForPackage("com.whatsapp")
-            if (launch != null) {
-                startActivity(launch)
-                return "Opened WhatsApp on your phone, sir."
-            }
+        if (q.contains("settings")) {
+            startActivity(Intent(Settings.ACTION_SETTINGS))
+            return "Opened Phone Settings, sir."
         }
-        if (q.contains("gmail")) {
-            val launch = packageManager.getLaunchIntentForPackage("com.google.android.gm")
-            if (launch != null) {
-                startActivity(launch)
-                return "Opened Gmail on your phone, sir."
+
+        // Dynamic lookup: launch ANY installed Android app matching the spoken/typed name
+        val targetName = q
+            .replace(Regex("\\b(please|open|launch|start|kholo|karo|app|application|in|on|my|phone|mobile)\\b"), " ")
+            .replace(Regex("\\s+"), " ")
+            .trim()
+
+        if (targetName.isNotBlank()) {
+            val installed = packageManager.getInstalledApplications(PackageManager.GET_META_DATA)
+            for (appInfo in installed) {
+                val label = packageManager.getApplicationLabel(appInfo).toString().lowercase()
+                if (label == targetName || label.contains(targetName)) {
+                    val launchIntent = packageManager.getLaunchIntentForPackage(appInfo.packageName)
+                    if (launchIntent != null) {
+                        startActivity(launchIntent)
+                        val niceName = packageManager.getApplicationLabel(appInfo).toString()
+                        return "Opened $niceName on your phone, sir."
+                    }
+                }
             }
         }
         return null
