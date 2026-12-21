@@ -1,143 +1,500 @@
 <?xml version="1.0" encoding="utf-8"?>
-<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+<androidx.drawerlayout.widget.DrawerLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/drawerLayout"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
-    android:background="#060810"
-    android:orientation="vertical"
-    android:padding="16dp">
+    android:background="#060810">
 
-    <TextView
-        android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:text="KRONOS // MOBILE"
-        android:textColor="#00F0FF"
-        android:textSize="22sp"
-        android:textStyle="bold" />
-
-    <TextView
-        android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:layout_marginBottom="12dp"
-        android:text="24/7 AI Assistant &amp; WhatsApp Auto-Reply"
-        android:textColor="#8290AB"
-        android:textSize="12sp" />
-
-    <!-- Auto-Reply & Notification Permission -->
+    <!-- MAIN WORKSPACE -->
     <LinearLayout
         android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:background="#101626"
-        android:orientation="vertical"
-        android:padding="12dp">
+        android:layout_height="match_parent"
+        android:background="#060810"
+        android:orientation="vertical">
 
-        <Switch
-            android:id="@+id/switchAutoReply"
+        <!-- TOP KRONOS HEADER (matches laptop header) -->
+        <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:checked="true"
-            android:text="WhatsApp Auto-Reply (even when laptop OFF)"
-            android:textColor="#F0F4FC" />
+            android:background="#CC060810"
+            android:gravity="center_vertical"
+            android:orientation="horizontal"
+            android:paddingHorizontal="14dp"
+            android:paddingVertical="12dp">
 
-        <Button
-            android:id="@+id/btnGrantNotif"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="8dp"
-            android:text="Grant Notification Access (1-Time)" />
+            <Button
+                android:id="@+id/btnMenu"
+                android:layout_width="40dp"
+                android:layout_height="40dp"
+                android:background="@drawable/bg_kronos_input"
+                android:padding="0dp"
+                android:text="☰"
+                android:textColor="#00F0FF"
+                android:textSize="18sp" />
 
-        <Button
-            android:id="@+id/btnCheckUpdate"
+            <TextView
+                android:layout_width="34dp"
+                android:layout_height="34dp"
+                android:layout_marginStart="10dp"
+                android:background="@drawable/bg_brand_icon"
+                android:gravity="center"
+                android:text="K"
+                android:textColor="#000000"
+                android:textSize="17sp"
+                android:textStyle="bold" />
+
+            <LinearLayout
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_marginStart="10dp"
+                android:layout_weight="1"
+                android:orientation="vertical">
+
+                <TextView
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:letterSpacing="0.06"
+                    android:text="KRONOS // CLONE CONTROL"
+                    android:textColor="#00F0FF"
+                    android:textSize="14sp"
+                    android:textStyle="bold" />
+
+                <TextView
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:letterSpacing="0.08"
+                    android:text="MOBILE MISSION CONTROL"
+                    android:textColor="#8290AB"
+                    android:textSize="10sp" />
+            </LinearLayout>
+
+            <TextView
+                android:id="@+id/tvHeaderStatus"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:background="@drawable/bg_status_pill"
+                android:paddingHorizontal="10dp"
+                android:paddingVertical="4dp"
+                android:text="● READY"
+                android:textColor="#00FF88"
+                android:textSize="10sp"
+                android:textStyle="bold" />
+        </LinearLayout>
+
+        <View
             android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="6dp"
-            android:text="🔄 Check &amp; Install App Update" />
+            android:layout_height="1dp"
+            android:background="#2600F0FF" />
+
+        <!-- VIEW 1: MISSION CONTROL (Orb + Terminal + Controls) -->
+        <LinearLayout
+            android:id="@+id/viewMissionControl"
+            android:layout_width="match_parent"
+            android:layout_height="0dp"
+            android:layout_weight="1"
+            android:orientation="vertical"
+            android:padding="12dp">
+
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="match_parent"
+                android:background="@drawable/bg_kronos_card"
+                android:orientation="vertical"
+                android:padding="14dp">
+
+                <!-- Top Row: Title + Language Picker -->
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:gravity="center_vertical"
+                    android:orientation="horizontal">
+
+                    <TextView
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_weight="1"
+                        android:text="🎙️ HEARING &amp; VOICE LOOP"
+                        android:textColor="#00F0FF"
+                        android:textSize="12sp"
+                        android:textStyle="bold" />
+
+                    <Spinner
+                        android:id="@+id/spinnerLanguage"
+                        android:layout_width="wrap_content"
+                        android:layout_height="34dp"
+                        android:background="@drawable/bg_kronos_input"
+                        android:paddingHorizontal="8dp" />
+                </LinearLayout>
+
+                <!-- Glowing Arc-Reactor Hologram Orb -->
+                <FrameLayout
+                    android:id="@+id/orbContainer"
+                    android:layout_width="136dp"
+                    android:layout_height="136dp"
+                    android:layout_gravity="center_horizontal"
+                    android:layout_marginTop="8dp">
+
+                    <View
+                        android:id="@+id/orbRingOuter"
+                        android:layout_width="136dp"
+                        android:layout_height="136dp"
+                        android:background="@drawable/bg_orb_ring" />
+
+                    <View
+                        android:id="@+id/orbRingInner"
+                        android:layout_width="106dp"
+                        android:layout_height="106dp"
+                        android:layout_gravity="center"
+                        android:background="@drawable/bg_orb_ring" />
+
+                    <View
+                        android:id="@+id/orbCore"
+                        android:layout_width="76dp"
+                        android:layout_height="76dp"
+                        android:layout_gravity="center"
+                        android:background="@drawable/bg_kronos_orb" />
+                </FrameLayout>
+
+                <TextView
+                    android:id="@+id/tvOrbState"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_gravity="center_horizontal"
+                    android:layout_marginTop="4dp"
+                    android:layout_marginBottom="8dp"
+                    android:letterSpacing="0.08"
+                    android:text="TAP ORB OR MIC TO SPEAK"
+                    android:textColor="#8290AB"
+                    android:textSize="10sp" />
+
+                <!-- Terminal Chat Box -->
+                <ScrollView
+                    android:id="@+id/scrollChat"
+                    android:layout_width="match_parent"
+                    android:layout_height="0dp"
+                    android:layout_weight="1"
+                    android:background="@drawable/bg_kronos_input"
+                    android:padding="12dp">
+
+                    <TextView
+                        android:id="@+id/tvChatLog"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:fontFamily="monospace"
+                        android:lineSpacingExtra="3dp"
+                        android:text="🤖 KRONOS CLONE:\nGood day, sir. Systems are online and standing by. Tap the microphone or type a directive below."
+                        android:textColor="#E2E8F0"
+                        android:textSize="13sp" />
+                </ScrollView>
+
+                <!-- Text Input Row -->
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="10dp"
+                    android:orientation="horizontal">
+
+                    <EditText
+                        android:id="@+id/etPrompt"
+                        android:layout_width="0dp"
+                        android:layout_height="44dp"
+                        android:layout_weight="1"
+                        android:background="@drawable/bg_kronos_input"
+                        android:hint="Type a message or command..."
+                        android:paddingHorizontal="12dp"
+                        android:textColor="#FFFFFF"
+                        android:textColorHint="#8290AB"
+                        android:textSize="13sp" />
+
+                    <Button
+                        android:id="@+id/btnSend"
+                        android:layout_width="wrap_content"
+                        android:layout_height="44dp"
+                        android:layout_marginStart="8dp"
+                        android:backgroundTint="#00F0FF"
+                        android:text="Send ➔"
+                        android:textColor="#000000"
+                        android:textStyle="bold" />
+                </LinearLayout>
+
+                <!-- Voice / Mute / Stop Row (matches laptop buttons) -->
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="8dp"
+                    android:orientation="horizontal">
+
+                    <Button
+                        android:id="@+id/btnVoice"
+                        android:layout_width="0dp"
+                        android:layout_height="42dp"
+                        android:layout_weight="1.5"
+                        android:backgroundTint="#00C4FF"
+                        android:text="🎙️ Speak"
+                        android:textColor="#000000"
+                        android:textStyle="bold" />
+
+                    <Button
+                        android:id="@+id/btnMute"
+                        android:layout_width="0dp"
+                        android:layout_height="42dp"
+                        android:layout_marginStart="6dp"
+                        android:layout_weight="1"
+                        android:backgroundTint="#33FFAA00"
+                        android:text="🔇 Mute"
+                        android:textColor="#FFAA00"
+                        android:textSize="12sp" />
+
+                    <Button
+                        android:id="@+id/btnStop"
+                        android:layout_width="0dp"
+                        android:layout_height="42dp"
+                        android:layout_marginStart="6dp"
+                        android:layout_weight="1"
+                        android:backgroundTint="#33FF4646"
+                        android:text="🛑 Stop"
+                        android:textColor="#FF6B6B"
+                        android:textSize="12sp" />
+                </LinearLayout>
+            </LinearLayout>
+        </LinearLayout>
+
+        <!-- VIEW 2: CONNECTIONS -->
+        <ScrollView
+            android:id="@+id/viewConnections"
+            android:layout_width="match_parent"
+            android:layout_height="0dp"
+            android:layout_weight="1"
+            android:padding="14dp"
+            android:visibility="gone">
+
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:orientation="vertical">
+
+                <TextView
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:text="🔌 Platform Connections"
+                    android:textColor="#F0F4FC"
+                    android:textSize="18sp"
+                    android:textStyle="bold" />
+
+                <TextView
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginBottom="14dp"
+                    android:text="Configure WhatsApp Auto-Reply and your KRONOS Server Bridge."
+                    android:textColor="#8290AB"
+                    android:textSize="12sp" />
+
+                <!-- WhatsApp Card -->
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:background="@drawable/bg_kronos_card"
+                    android:orientation="vertical"
+                    android:padding="16dp">
+
+                    <TextView
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:text="💬 WHATSAPP AUTO-REPLY"
+                        android:textColor="#00F0FF"
+                        android:textSize="13sp"
+                        android:textStyle="bold" />
+
+                    <Switch
+                        android:id="@+id/switchAutoReply"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="10dp"
+                        android:checked="true"
+                        android:text="Auto-reply when phone locked (Popup when unlocked)"
+                        android:textColor="#F0F4FC"
+                        android:textSize="13sp" />
+
+                    <Button
+                        android:id="@+id/btnGrantNotif"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="10dp"
+                        android:backgroundTint="#1E293B"
+                        android:text="🔔 Grant Notification Access (1-Time)"
+                        android:textColor="#00F0FF" />
+                </LinearLayout>
+
+                <!-- Laptop / Cloud Server Bridge Card -->
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="14dp"
+                    android:background="@drawable/bg_kronos_card"
+                    android:orientation="vertical"
+                    android:padding="16dp">
+
+                    <TextView
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:text="🌐 KRONOS SERVER BRIDGE (OPTIONAL)"
+                        android:textColor="#00F0FF"
+                        android:textSize="13sp"
+                        android:textStyle="bold" />
+
+                    <EditText
+                        android:id="@+id/etServerUrl"
+                        android:layout_width="match_parent"
+                        android:layout_height="44dp"
+                        android:layout_marginTop="10dp"
+                        android:background="@drawable/bg_kronos_input"
+                        android:hint="https://xxxx.ngrok-free.app (optional)"
+                        android:inputType="textUri"
+                        android:paddingHorizontal="12dp"
+                        android:textColor="#F0F4FC"
+                        android:textColorHint="#8290AB"
+                        android:textSize="13sp" />
+
+                    <Button
+                        android:id="@+id/btnSaveConnections"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="10dp"
+                        android:backgroundTint="#00F0FF"
+                        android:text="💾 Save Connection"
+                        android:textColor="#000000"
+                        android:textStyle="bold" />
+                </LinearLayout>
+            </LinearLayout>
+        </ScrollView>
+
+        <!-- VIEW 3: SETTINGS -->
+        <ScrollView
+            android:id="@+id/viewSettings"
+            android:layout_width="match_parent"
+            android:layout_height="0dp"
+            android:layout_weight="1"
+            android:padding="14dp"
+            android:visibility="gone">
+
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:orientation="vertical">
+
+                <TextView
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:text="⚙️ KRONOS Settings"
+                    android:textColor="#F0F4FC"
+                    android:textSize="18sp"
+                    android:textStyle="bold" />
+
+                <TextView
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginBottom="14dp"
+                    android:text="Manage Gemini API Key for 24/7 offline-from-laptop mode &amp; app updates."
+                    android:textColor="#8290AB"
+                    android:textSize="12sp" />
+
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:background="@drawable/bg_kronos_card"
+                    android:orientation="vertical"
+                    android:padding="16dp">
+
+                    <TextView
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:text="🔑 GEMINI API KEY"
+                        android:textColor="#00F0FF"
+                        android:textSize="13sp"
+                        android:textStyle="bold" />
+
+                    <EditText
+                        android:id="@+id/etGeminiKey"
+                        android:layout_width="match_parent"
+                        android:layout_height="44dp"
+                        android:layout_marginTop="10dp"
+                        android:background="@drawable/bg_kronos_input"
+                        android:hint="Paste Gemini API Key..."
+                        android:inputType="textPassword"
+                        android:paddingHorizontal="12dp"
+                        android:textColor="#F0F4FC"
+                        android:textColorHint="#8290AB"
+                        android:textSize="13sp" />
+
+                    <Button
+                        android:id="@+id/btnSaveConfig"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="10dp"
+                        android:backgroundTint="#00F0FF"
+                        android:text="💾 Save Settings"
+                        android:textColor="#000000"
+                        android:textStyle="bold" />
+
+                    <Button
+                        android:id="@+id/btnCheckUpdate"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="10dp"
+                        android:backgroundTint="#1E293B"
+                        android:text="🔄 Check &amp; Install App Update"
+                        android:textColor="#00FF88" />
+                </LinearLayout>
+            </LinearLayout>
+        </ScrollView>
     </LinearLayout>
 
-    <!-- Server URL + Gemini API Key -->
+    <!-- SIDE NAVIGATION DRAWER (matches laptop sidebar) -->
     <LinearLayout
-        android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:layout_marginTop="10dp"
-        android:background="#101626"
+        android:layout_width="250dp"
+        android:layout_height="match_parent"
+        android:layout_gravity="start"
+        android:background="#F0080B16"
         android:orientation="vertical"
-        android:padding="12dp">
-
-        <EditText
-            android:id="@+id/etServerUrl"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:hint="KRONOS Server URL (optional ngrok URL)"
-            android:inputType="textUri"
-            android:textColor="#F0F4FC"
-            android:textColorHint="#8290AB"
-            android:textSize="13sp" />
-
-        <EditText
-            android:id="@+id/etGeminiKey"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="6dp"
-            android:hint="Gemini API Key (for offline-from-laptop mode)"
-            android:inputType="textPassword"
-            android:textColor="#F0F4FC"
-            android:textColorHint="#8290AB"
-            android:textSize="13sp" />
-
-        <Button
-            android:id="@+id/btnSaveConfig"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="6dp"
-            android:text="Save Config" />
-    </LinearLayout>
-
-    <!-- Chat Log -->
-    <ScrollView
-        android:id="@+id/scrollChat"
-        android:layout_width="match_parent"
-        android:layout_height="0dp"
-        android:layout_marginTop="10dp"
-        android:layout_weight="1"
-        android:background="#0B101D"
-        android:padding="12dp">
+        android:padding="18dp">
 
         <TextView
-            android:id="@+id/tvChatLog"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginBottom="16dp"
+            android:letterSpacing="0.1"
+            android:text="NAVIGATION"
+            android:textColor="#8290AB"
+            android:textSize="11sp"
+            android:textStyle="bold" />
+
+        <Button
+            android:id="@+id/navMission"
             android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:text="KRONOS: Standing by, sir. Ask anything or say 'open youtube lofi'."
-            android:textColor="#E2E8F0"
-            android:textSize="14sp" />
-    </ScrollView>
-
-    <!-- Input Row -->
-    <LinearLayout
-        android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:layout_marginTop="10dp"
-        android:orientation="horizontal">
-
-        <EditText
-            android:id="@+id/etPrompt"
-            android:layout_width="0dp"
-            android:layout_height="wrap_content"
-            android:layout_weight="1"
-            android:hint="Message KRONOS..."
-            android:textColor="#FFFFFF"
-            android:textColorHint="#8290AB" />
+            android:layout_height="46dp"
+            android:backgroundTint="#2600F0FF"
+            android:gravity="start|center_vertical"
+            android:text="🏠  Mission Control"
+            android:textColor="#00F0FF" />
 
         <Button
-            android:id="@+id/btnVoice"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:layout_marginStart="6dp"
-            android:text="🎙️" />
+            android:id="@+id/navConnections"
+            android:layout_width="match_parent"
+            android:layout_height="46dp"
+            android:layout_marginTop="8dp"
+            android:backgroundTint="#00000000"
+            android:gravity="start|center_vertical"
+            android:text="🔌  Connections"
+            android:textColor="#E2E8F0" />
 
         <Button
-            android:id="@+id/btnSend"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:layout_marginStart="6dp"
-            android:text="Send" />
+            android:id="@+id/navSettings"
+            android:layout_width="match_parent"
+            android:layout_height="46dp"
+            android:layout_marginTop="8dp"
+            android:backgroundTint="#00000000"
+            android:gravity="start|center_vertical"
+            android:text="⚙️  Settings"
+            android:textColor="#E2E8F0" />
     </LinearLayout>
-</LinearLayout>
+</androidx.drawerlayout.widget.DrawerLayout>

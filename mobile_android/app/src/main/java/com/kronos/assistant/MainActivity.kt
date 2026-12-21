@@ -5,14 +5,19 @@ import android.app.AlertDialog
 import android.app.RemoteInput
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.graphics.Color
 import android.net.Uri
 import android.os.Bundle
 import android.provider.Settings
 import android.speech.RecognizerIntent
 import android.speech.tts.TextToSpeech
+import android.view.View
+import android.widget.AdapterView
+import android.widget.ArrayAdapter
 import android.widget.Button
 import android.widget.EditText
 import android.widget.ScrollView
+import android.widget.Spinner
 import android.widget.Switch
 import android.widget.TextView
 import android.widget.Toast
@@ -20,6 +25,8 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.ContextCompat
 import androidx.core.content.FileProvider
+import androidx.core.view.GravityCompat
+import androidx.drawerlayout.widget.DrawerLayout
 import androidx.lifecycle.lifecycleScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -34,14 +41,20 @@ import java.util.Locale
 class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
 
     private lateinit var client: KronosClient
+    private lateinit var drawerLayout: DrawerLayout
     private lateinit var tvChatLog: TextView
+    private lateinit var tvOrbState: TextView
     private lateinit var scrollChat: ScrollView
     private lateinit var etPrompt: EditText
+    private lateinit var orbCore: View
     private var tts: TextToSpeech? = null
+    private var isMuted: Boolean = false
 
     private val speechLauncher = registerForActivityResult(
         ActivityResultContracts.StartActivityForResult()
     ) { result ->
+        orbCore.animate().scaleX(1f).scaleY(1f).setDuration(200).start()
+        tvOrbState.text = "TAP ORB OR MIC TO SPEAK"
         val spoken = result.data
             ?.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS)
             ?.firstOrNull()
@@ -64,18 +77,63 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
         client = KronosClient(applicationContext)
         tts = TextToSpeech(this, this)
 
+        drawerLayout = findViewById(R.id.drawerLayout)
         tvChatLog = findViewById(R.id.tvChatLog)
+        tvOrbState = findViewById(R.id.tvOrbState)
         scrollChat = findViewById(R.id.scrollChat)
         etPrompt = findViewById(R.id.etPrompt)
+        orbCore = findViewById(R.id.orbCore)
 
+        val viewMission = findViewById<View>(R.id.viewMissionControl)
+        val viewConnections = findViewById<View>(R.id.viewConnections)
+        val viewSettings = findViewById<View>(R.id.viewSettings)
+
+        val navMission = findViewById<Button>(R.id.navMission)
+        val navConnections = findViewById<Button>(R.id.navConnections)
+        val navSettings = findViewById<Button>(R.id.navSettings)
+
+        fun switchView(target: String) {
+            viewMission.visibility = if (target == "mission") View.VISIBLE else View.GONE
+            viewConnections.visibility = if (target == "connections") View.VISIBLE else View.GONE
+            viewSettings.visibility = if (target == "settings") View.VISIBLE else View.GONE
+
+            navMission.setTextColor(Color.parseColor(if (target == "mission") "#00F0FF" else "#E2E8F0"))
+            navConnections.setTextColor(Color.parseColor(if (target == "connections") "#00F0FF" else "#E2E8F0"))
+            navSettings.setTextColor(Color.parseColor(if (target == "settings") "#00F0FF" else "#E2E8F0"))
+            drawerLayout.closeDrawer(GravityCompat.START)
+        }
+
+        findViewById<Button>(R.id.btnMenu).setOnClickListener {
+            drawerLayout.openDrawer(GravityCompat.START)
+        }
+        navMission.setOnClickListener { switchView("mission") }
+        navConnections.setOnClickListener { switchView("connections") }
+        navSettings.setOnClickListener { switchView("settings") }
+
+        // Language Spinner (Auto / English / Hinglish / Hindi)
+        val spinnerLang = findViewById<Spinner>(R.id.spinnerLanguage)
+        val langLabels = arrayOf("🌐 Auto", "🇬🇧 English", "🇮🇳 Hinglish", "🇮🇳 Hindi")
+        val langValues = arrayOf("auto", "english", "hinglish", "hindi")
+        val adapter = ArrayAdapter(this, android.R.layout.simple_spinner_item, langLabels).apply {
+            setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item)
+        }
+        spinnerLang.adapter = adapter
+        spinnerLang.setSelection(maxOf(0, langValues.indexOf(client.responseLanguage)))
+        spinnerLang.onItemSelectedListener = object : AdapterView.OnItemSelectedListener {
+            override fun onItemSelected(p: AdapterView<*>?, v: View?, pos: Int, id: Long) {
+                client.responseLanguage = langValues[pos]
+            }
+            override fun onNothingSelected(p: AdapterView<*>?) {}
+        }
+
+        // Connections & Settings controls
         val switchAuto = findViewById<Switch>(R.id.switchAutoReply)
         val btnGrantNotif = findViewById<Button>(R.id.btnGrantNotif)
-        val btnCheckUpdate = findViewById<Button>(R.id.btnCheckUpdate)
         val etServerUrl = findViewById<EditText>(R.id.etServerUrl)
         val etGeminiKey = findViewById<EditText>(R.id.etGeminiKey)
+        val btnSaveConnections = findViewById<Button>(R.id.btnSaveConnections)
         val btnSaveConfig = findViewById<Button>(R.id.btnSaveConfig)
-        val btnVoice = findViewById<Button>(R.id.btnVoice)
-        val btnSend = findViewById<Button>(R.id.btnSend)
+        val btnCheckUpdate = findViewById<Button>(R.id.btnCheckUpdate)
 
         switchAuto.isChecked = client.autoReplyEnabled
         etServerUrl.setText(client.serverUrl)
@@ -94,15 +152,26 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
             startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS))
         }
 
-        btnCheckUpdate.setOnClickListener {
-            checkAndInstallUpdate(btnCheckUpdate)
+        btnSaveConnections.setOnClickListener {
+            client.serverUrl = etServerUrl.text.toString()
+            Toast.makeText(this, "Connection URL saved!", Toast.LENGTH_SHORT).show()
         }
 
         btnSaveConfig.setOnClickListener {
             client.serverUrl = etServerUrl.text.toString()
             client.geminiApiKey = etGeminiKey.text.toString()
-            Toast.makeText(this, "KRONOS Mobile config saved!", Toast.LENGTH_SHORT).show()
+            Toast.makeText(this, "KRONOS settings saved!", Toast.LENGTH_SHORT).show()
         }
+
+        btnCheckUpdate.setOnClickListener {
+            checkAndInstallUpdate(btnCheckUpdate)
+        }
+
+        // Chat, Voice, Mute, Stop
+        val btnVoice = findViewById<Button>(R.id.btnVoice)
+        val btnMute = findViewById<Button>(R.id.btnMute)
+        val btnStop = findViewById<Button>(R.id.btnStop)
+        val btnSend = findViewById<Button>(R.id.btnSend)
 
         btnSend.setOnClickListener {
             val msg = etPrompt.text.toString().trim()
@@ -112,7 +181,11 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
             }
         }
 
-        btnVoice.setOnClickListener {
+        val startMicAction = {
+            if (isMuted) {
+                isMuted = false
+                btnMute.text = "🔇 Mute"
+            }
             if (ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO)
                 == PackageManager.PERMISSION_GRANTED
             ) {
@@ -120,6 +193,26 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
             } else {
                 audioPermLauncher.launch(Manifest.permission.RECORD_AUDIO)
             }
+        }
+
+        btnVoice.setOnClickListener { startMicAction() }
+        orbCore.setOnClickListener { startMicAction() }
+
+        btnMute.setOnClickListener {
+            isMuted = !isMuted
+            btnMute.text = if (isMuted) "🔊 Unmute" else "🔇 Mute"
+            if (isMuted) {
+                tts?.stop()
+                tvOrbState.text = "MIC MUTED"
+            } else {
+                tvOrbState.text = "TAP ORB OR MIC TO SPEAK"
+            }
+        }
+
+        btnStop.setOnClickListener {
+            tts?.stop()
+            orbCore.animate().scaleX(1f).scaleY(1f).setDuration(150).start()
+            tvOrbState.text = "SPEECH STOPPED"
         }
 
         handleApprovalIntent(intent)
@@ -150,7 +243,7 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
                         RemoteInput.addResultsToIntent(arrayOf(pair.second), replyIntent, bundle)
                         pair.first.send(applicationContext, 0, replyIntent)
                         client.appendContactTurn(sender, "Krushna", chosen)
-                        appendLog("KRONOS", "Approved & sent to $sender: $chosen")
+                        appendLog("KRONOS CLONE", "Approved & sent to $sender: $chosen")
                     } catch (_: Exception) {
                         Toast.makeText(this, "Reply intent expired.", Toast.LENGTH_SHORT).show()
                     }
@@ -163,28 +256,31 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
     }
 
     private fun launchVoiceRecognizer() {
+        orbCore.animate().scaleX(1.15f).scaleY(1.15f).setDuration(200).start()
+        tvOrbState.text = "LISTENING..."
+        val sttLang = if (client.responseLanguage == "english") "en-IN" else "hi-IN"
         val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
             putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
-            putExtra(RecognizerIntent.EXTRA_LANGUAGE, "en-IN")
+            putExtra(RecognizerIntent.EXTRA_LANGUAGE, sttLang)
             putExtra(RecognizerIntent.EXTRA_PROMPT, "Speak to KRONOS, sir...")
         }
         speechLauncher.launch(intent)
     }
 
     private fun handleUserMessage(msg: String) {
-        appendLog("You", msg)
+        appendLog("YOU", msg)
 
-        // Local Android phone WhatsApp send / app / browser launcher
         val localActionReply = tryLocalPhoneIntent(msg)
         if (localActionReply != null) {
-            appendLog("KRONOS", localActionReply)
+            appendLog("KRONOS CLONE", localActionReply)
             speak(localActionReply)
             return
         }
 
+        tvOrbState.text = "THINKING..."
         lifecycleScope.launch {
             val reply = client.askKronos(message = msg, channel = "chat")
-            appendLog("KRONOS", reply)
+            appendLog("KRONOS CLONE", reply)
             speak(reply)
         }
     }
@@ -192,14 +288,11 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
     private fun tryLocalPhoneIntent(msg: String): String? {
         val q = msg.lowercase().trim()
 
-        // 1. Send WhatsApp message on Android phone
         val isWaSend = (q.contains("whatsapp") || q.contains("wp")) &&
             (q.contains("send") || q.contains("bhej") || q.contains("msg") || q.contains("message") || q.contains("karo") || q.contains("text"))
         if (isWaSend) {
             val phoneMatch = Regex("(\\+?\\d[\\d\\s\\-]{8,16}\\d)").find(msg)
-            if (phoneMatch == null) {
-                return "Please include your friend's phone number (e.g. +919876543210) so I can open their WhatsApp chat, sir."
-            }
+                ?: return "Please include your friend's phone number (e.g. +919876543210) so I can open their WhatsApp chat, sir."
             var digits = phoneMatch.value.replace(Regex("\\D"), "")
             if (digits.length == 10) digits = "91$digits"
 
@@ -210,9 +303,7 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
             if (body.isBlank()) body = "Hello!"
 
             val waUri = Uri.parse("https://api.whatsapp.com/send?phone=$digits&text=${URLEncoder.encode(body, "UTF-8")}")
-            val intent = Intent(Intent.ACTION_VIEW, waUri).apply {
-                setPackage("com.whatsapp")
-            }
+            val intent = Intent(Intent.ACTION_VIEW, waUri).apply { setPackage("com.whatsapp") }
             return try {
                 startActivity(intent)
                 "Opened WhatsApp chat for +$digits with \"$body\", sir. Tap Send in WhatsApp to deliver."
@@ -244,7 +335,6 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
             return "Opened Phone Settings, sir."
         }
 
-        // Dynamic lookup: launch ANY installed Android app matching the spoken/typed name
         val targetName = q
             .replace(Regex("\\b(please|open|launch|start|kholo|karo|app|application|in|on|my|phone|mobile)\\b"), " ")
             .replace(Regex("\\s+"), " ")
@@ -272,12 +362,7 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
             !packageManager.canRequestPackageInstalls()
         ) {
             Toast.makeText(this, "Allow 'Install unknown apps' for KRONOS, then tap Update again.", Toast.LENGTH_LONG).show()
-            startActivity(
-                Intent(
-                    Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
-                    Uri.parse("package:$packageName")
-                )
-            )
+            startActivity(Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:$packageName")))
             return
         }
 
@@ -319,11 +404,7 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
                     outFile
                 }
 
-                val uri = FileProvider.getUriForFile(
-                    this@MainActivity,
-                    "$packageName.fileprovider",
-                    apkFile
-                )
+                val uri = FileProvider.getUriForFile(this@MainActivity, "$packageName.fileprovider", apkFile)
                 val installIntent = Intent(Intent.ACTION_VIEW).apply {
                     setDataAndType(uri, "application/vnd.android.package-archive")
                     addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
@@ -339,11 +420,17 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
     }
 
     private fun appendLog(who: String, text: String) {
-        tvChatLog.append("\n\n$who: $text")
+        val icon = if (who == "YOU") "👤 YOU" else "🤖 KRONOS CLONE"
+        tvChatLog.append("\n\n$icon:\n$text")
         scrollChat.post { scrollChat.fullScroll(ScrollView.FOCUS_DOWN) }
     }
 
     private fun speak(text: String) {
+        if (isMuted) {
+            tvOrbState.text = "MIC MUTED"
+            return
+        }
+        tvOrbState.text = "SPEAKING..."
         tts?.speak(text, TextToSpeech.QUEUE_FLUSH, null, "kronos_tts")
     }
 

@@ -31,6 +31,10 @@ class KronosClient(private val context: Context) {
         get() = prefs.getBoolean("wa_auto_reply", true)
         set(v) = prefs.edit().putBoolean("wa_auto_reply", v).apply()
 
+    var responseLanguage: String
+        get() = prefs.getString("response_language", "auto") ?: "auto"
+        set(v) = prefs.edit().putString("response_language", v.lowercase().trim()).apply()
+
     fun appendContactTurn(contact: String, speaker: String, text: String) {
         val key = "wa_hist_${contact.lowercase().trim()}"
         val arr = try {
@@ -140,6 +144,7 @@ class KronosClient(private val context: Context) {
                     .put("channel", channel)
                     .put("caller_name", callerName)
                     .put("context", extraContext)
+                    .put("language", responseLanguage)
                 val req = Request.Builder()
                     .url("$base/api/chat/ask")
                     .post(bodyJson.toString().toRequestBody("application/json".toMediaType()))
@@ -165,15 +170,22 @@ class KronosClient(private val context: Context) {
             }
         }
 
+        val langDirective = when (responseLanguage) {
+            "english" -> "\n[STRICT LANGUAGE]: Respond ONLY in clear, polished English even if the user speaks Hindi/Hinglish."
+            "hinglish" -> "\n[STRICT LANGUAGE]: Respond in polished Roman-script Hinglish (never Devanagari)."
+            "hindi" -> "\n[STRICT LANGUAGE]: Respond in natural, polite Hindi."
+            else -> ""
+        }
+
         val systemPrompt = if (channel == "whatsapp") {
             "You are KRONOS replying on WhatsApp on behalf of Krushna while he is away. " +
                 "Use the previous WhatsApp chat history if provided. Do NOT call the contact 'sir'. " +
                 "Reply naturally in 1-2 concise sentences matching English or Hinglish.\n$extraContext"
         } else {
             "You are KRONOS, Krushna's J.A.R.V.I.S.-style AI assistant running inside the KRONOS Android Mobile App on his phone. " +
-                "You can open YouTube/Chrome/WhatsApp/Gmail on his phone, open pre-filled WhatsApp chats when given a phone number, " +
+                "You can open YouTube/Chrome/WhatsApp/Gmail or any installed app on his phone, open pre-filled WhatsApp chats, " +
                 "and auto-reply to incoming WhatsApp DMs via NotificationListenerService. Never claim you are in a restricted cloud chat. " +
-                "Address him as 'sir'. Be concise, supportive, and sharp."
+                "Address him as 'sir'. Be concise, supportive, and sharp.$langDirective"
         }
 
         val payload = JSONObject()
