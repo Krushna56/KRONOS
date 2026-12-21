@@ -1246,6 +1246,31 @@
         </div> <!-- /.workspace-area -->
     </div> <!-- /.app-shell -->
 
+    <!-- WhatsApp Permission Popup Modal (shown when camera detects user at laptop) -->
+    <div id="wa-approval-modal" style="display:none; position:fixed; inset:0; background:rgba(3,6,14,0.75); backdrop-filter:blur(8px); z-index:9999; align-items:center; justify-content:center; padding:20px;">
+        <div style="width:100%; max-width:480px; background:#0d1324; border:1px solid rgba(0,240,255,0.45); border-radius:18px; padding:22px; box-shadow:0 20px 60px rgba(0,0,0,0.75);">
+            <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:10px;">
+                <div style="font-weight:700; font-size:1.05rem; color:var(--cyan-neon);">💬 WhatsApp Permission Required</div>
+                <span style="font-size:0.72rem; font-family:var(--font-mono); color:#00ff88;">USER PRESENT (CAMERA)</span>
+            </div>
+            <div style="font-size:0.84rem; color:var(--text-muted); margin-bottom:6px;">
+                From: <strong id="wa-app-sender" style="color:#fff;"></strong>
+            </div>
+            <div id="wa-app-incoming" style="background:rgba(0,0,0,0.4); border:1px solid rgba(255,255,255,0.08); border-radius:10px; padding:10px 12px; font-size:0.88rem; color:#e2e8f0; margin-bottom:14px;"></div>
+
+            <div style="font-size:0.76rem; color:var(--text-muted); margin-bottom:8px;">Choose a suggested reply to send (or type your own):</div>
+            <div id="wa-app-suggestions" style="display:flex; flex-direction:column; gap:8px; margin-bottom:12px;"></div>
+
+            <div style="display:flex; gap:8px;">
+                <input id="wa-app-custom" class="conn-input" placeholder="Or type custom reply..." style="margin-top:0; flex:1;">
+                <button class="btn btn-primary" onclick="sendCustomWaApproval()">Send</button>
+            </div>
+            <div style="display:flex; justify-content:flex-end; margin-top:12px;">
+                <button class="btn btn-secondary" onclick="dismissWaApproval()">Ignore / Dismiss</button>
+            </div>
+        </div>
+    </div>
+
     <script>
         // ── Auth: No password prompts — KRONOS is a personal local assistant ──
         // Chat endpoints (/ask, /ask-stream) are open. Other endpoints use token if available.
@@ -2337,6 +2362,76 @@
             document.getElementById('memory-msg').innerText = d.message || 'Memory cleared.';
             loadSettings();
         }
+
+        // ── WhatsApp Permission Popup Polling (when user is in front of laptop) ──
+        let currentWaApproval = null;
+
+        async function pollWaApprovals() {
+            try {
+                const res = await authFetch('/api/whatsapp/pending-approvals');
+                if (!res.ok) return;
+                const data = await res.json();
+                const list = data.approvals || [];
+                const modal = document.getElementById('wa-approval-modal');
+                if (list.length > 0) {
+                    const item = list[0];
+                    if (!currentWaApproval || currentWaApproval.id !== item.id) {
+                        currentWaApproval = item;
+                        document.getElementById('wa-app-sender').innerText = item.sender;
+                        document.getElementById('wa-app-incoming').innerText = item.incoming_text;
+                        const box = document.getElementById('wa-app-suggestions');
+                        box.innerHTML = '';
+                        (item.suggestions || []).forEach(s => {
+                            const btn = document.createElement('button');
+                            btn.className = 'btn btn-secondary';
+                            btn.style.textAlign = 'left';
+                            btn.style.justifyContent = 'flex-start';
+                            btn.style.whiteSpace = 'normal';
+                            btn.innerText = '➔ ' + s;
+                            btn.onclick = () => approveWaReply(s);
+                            box.appendChild(btn);
+                        });
+                        modal.style.display = 'flex';
+                    }
+                } else {
+                    currentWaApproval = null;
+                    modal.style.display = 'none';
+                }
+            } catch (e) {}
+        }
+
+        async function approveWaReply(replyText) {
+            if (!currentWaApproval) return;
+            const id = currentWaApproval.id;
+            await authFetch('/api/whatsapp/pending-approvals/approve', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ id, reply: replyText })
+            });
+            currentWaApproval = null;
+            document.getElementById('wa-approval-modal').style.display = 'none';
+        }
+
+        async function sendCustomWaApproval() {
+            const val = document.getElementById('wa-app-custom').value.trim();
+            if (!val) return;
+            document.getElementById('wa-app-custom').value = '';
+            await approveWaReply(val);
+        }
+
+        async function dismissWaApproval() {
+            if (!currentWaApproval) return;
+            const id = currentWaApproval.id;
+            await authFetch('/api/whatsapp/pending-approvals/dismiss', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ id })
+            });
+            currentWaApproval = null;
+            document.getElementById('wa-approval-modal').style.display = 'none';
+        }
+
+        setInterval(pollWaApprovals, 2500);
     </script>
 </body>
 </html>

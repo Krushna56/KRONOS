@@ -1,6 +1,8 @@
 package com.kronos.assistant
 
 import android.Manifest
+import android.app.AlertDialog
+import android.app.RemoteInput
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.Uri
@@ -119,6 +121,45 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
                 audioPermLauncher.launch(Manifest.permission.RECORD_AUDIO)
             }
         }
+
+        handleApprovalIntent(intent)
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        handleApprovalIntent(intent)
+    }
+
+    private fun handleApprovalIntent(intent: Intent?) {
+        val sender = intent?.getStringExtra("wa_approval_sender") ?: return
+        val incoming = intent.getStringExtra("wa_approval_text") ?: return
+        val suggestions = intent.getStringArrayListExtra("wa_approval_suggestions") ?: return
+
+        val options = suggestions.toTypedArray()
+        AlertDialog.Builder(this)
+            .setTitle("Reply to $sender?")
+            .setMessage("Message: \"$incoming\"\n\nChoose a reply to send:")
+            .setItems(options) { _, which ->
+                val chosen = options[which]
+                val pair = KronosNotificationService.pendingReplyIntents.remove(sender)
+                if (pair != null) {
+                    try {
+                        val replyIntent = Intent()
+                        val bundle = Bundle()
+                        bundle.putCharSequence(pair.second.resultKey, chosen)
+                        RemoteInput.addResultsToIntent(arrayOf(pair.second), replyIntent, bundle)
+                        pair.first.send(applicationContext, 0, replyIntent)
+                        client.appendContactTurn(sender, "Krushna", chosen)
+                        appendLog("KRONOS", "Approved & sent to $sender: $chosen")
+                    } catch (_: Exception) {
+                        Toast.makeText(this, "Reply intent expired.", Toast.LENGTH_SHORT).show()
+                    }
+                }
+            }
+            .setNegativeButton("Ignore") { _, _ ->
+                KronosNotificationService.pendingReplyIntents.remove(sender)
+            }
+            .show()
     }
 
     private fun launchVoiceRecognizer() {

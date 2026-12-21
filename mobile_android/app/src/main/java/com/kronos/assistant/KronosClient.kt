@@ -66,6 +66,65 @@ class KronosClient(private val context: Context) {
         return sb.toString()
     }
 
+    fun canAutoReplyTo(sender: String, text: String): Boolean {
+        val key = sender.lowercase().trim()
+        val now = System.currentTimeMillis()
+        val lastTs = prefs.getLong("wa_cd_$key", 0L)
+        val lastText = prefs.getString("wa_last_txt_$key", "") ?: ""
+        if (lastText == text.trim() && (now - lastTs) < 120_000L) return false
+        if ((now - lastTs) < 45_000L) return false
+        return true
+    }
+
+    fun markHandledContact(sender: String, text: String) {
+        val key = sender.lowercase().trim()
+        prefs.edit()
+            .putLong("wa_cd_$key", System.currentTimeMillis())
+            .putString("wa_last_txt_$key", text.trim())
+            .apply()
+    }
+
+    suspend fun generateReplySuggestions(
+        sender: String,
+        message: String,
+        historyContext: String
+    ): List<String> = withContext(Dispatchers.IO) {
+        val apiKey = geminiApiKey
+        if (apiKey.isNotBlank()) {
+            val prompt = "Generate 3 short, natural WhatsApp reply options on behalf of Krushna to $sender. " +
+                "Option 1: Friendly/direct, Option 2: Casual Hinglish, Option 3: Busy/later. " +
+                "Return ONLY a JSON array of 3 strings.\n$historyContext\nLatest message: $message"
+            val payload = JSONObject()
+                .put("contents", JSONArray().put(JSONObject().put("role", "user").put("parts", JSONArray().put(JSONObject().put("text", prompt)))))
+                .put("generationConfig", JSONObject().put("temperature", 0.5).put("responseMimeType", "application/json"))
+            val url = "https://generativelanguage.googleapis.com/v1beta/models/gemini-flash-lite-latest:generateContent?key=$apiKey"
+            val req = Request.Builder().url(url).post(payload.toString().toRequestBody("application/json".toMediaType())).build()
+            try {
+                http.newCall(req).execute().use { resp ->
+                    if (resp.isSuccessful) {
+                        val raw = JSONObject(resp.body?.string() ?: "{}")
+                            .optJSONArray("candidates")?.optJSONObject(0)
+                            ?.optJSONObject("content")?.optJSONArray("parts")
+                            ?.optJSONObject(0)?.optString("text", "") ?: ""
+                        val arr = JSONArray(raw)
+                        val out = mutableListOf<String>()
+                        for (i in 0 until minOf(3, arr.length())) {
+                            val s = arr.optString(i).trim()
+                            if (s.isNotBlank()) out.add(s)
+                        }
+                        if (out.size >= 2) return@withContext out
+                    }
+                }
+            } catch (_: Exception) {}
+        }
+        val primary = askKronos(message = message, channel = "whatsapp", callerName = sender, extraContext = historyContext)
+        listOf(
+            primary,
+            "Haan bhai, thoda busy hu — thodi der me reply karta hu.",
+            "Hey! Got your message, will reply shortly."
+        )
+    }
+
     suspend fun askKronos(
         message: String,
         channel: String = "chat",

@@ -14,8 +14,9 @@ import os
 import re
 import time
 from pathlib import Path
-from typing import Dict, Optional, Set
+from typing import Dict, List, Optional, Set
 from urllib.parse import quote
+import uuid
 
 import httpx
 
@@ -161,6 +162,8 @@ class WhatsAppWebManager:
         self._auto_reply_task: Optional[asyncio.Task] = None
         self.auto_reply_enabled: bool = False
         self._replied_keys: Set[str] = set()
+        self._contact_cooldowns: Dict[str, float] = {}
+        self.pending_approvals: List[Dict] = []
 
     def _run_sync(self, fn, *args):
         loop = asyncio.get_running_loop()
@@ -440,11 +443,20 @@ class WhatsAppWebManager:
                     continue
 
                 turns = self._read_active_chat_history_sync(sender_name, limit=15)
-                in_turns = [t for t in turns if t["speaker"] != "Krushna"]
-                if not in_turns:
+                # Critical dedup guard: if the latest message in the chat is already from Krushna, do NOT reply again
+                if not turns or turns[-1]["speaker"] == "Krushna":
                     continue
 
-                last_text = in_turns[-1]["text"]
+                last_text = turns[-1]["text"]
+                contact_key = sender_name.lower().strip()
+                now = time.time()
+                if now - self._contact_cooldowns.get(contact_key, 0.0) < 45.0:
+                    continue
+
+                dedup_key = f"{contact_key}:{last_text}"
+                if dedup_key in self._replied_keys:
+                    continue
+
                 merged_turns = append_contact_history(sender_name, turns)
                 history_context = format_whatsapp_history(sender_name, merged_turns)
                 return {
@@ -503,8 +515,89 @@ class WhatsAppWebManager:
         logger.info("[WhatsAppWeb] Auto-reply watcher disabled.")
         return {"status": "disabled", "message": "WhatsApp auto-reply watcher paused."}
 
+    def _send_to_contact_chat_sync(self, contact_name: str, reply: str) -> bool:
+        """Open a contact's chat in #pane-side if needed, then type and send."""
+        if self._page is None:
+            return False
+        if self._send_in_active_chat_sync(contact_name, reply):
+            return True
+
+        # Search for contact in #pane-side and click matching row
+        safe_title = contact_name.replace('"', '\\"')
+        row = self._page.query_selector(f"#pane-side span[title=\"{safe_title}\"]")
+        if row:
+            row.click()
+            time.sleep(0.8)
+            return self._send_in_active_chat_sync(contact_name, reply)
+        return False
+
+    async def _generate_suggestions(
+        self, sender_name: str, last_text: str, history_context: str, clone_engine
+    ) -> List[str]:
+        """Generate 3 distinct reply suggestions for permission popup."""
+        gemini_key = (getattr(settings, "GEMINI_API_KEY", "") or os.getenv("GEMINI_API_KEY", "")).strip()
+        if gemini_key:
+            prompt = (
+                f"Generate 3 short, natural WhatsApp reply options on behalf of Krushna to {sender_name}.\n"
+                f"Option 1: Friendly / direct\n"
+                f"Option 2: Casual Hinglish\n"
+                f"Option 3: Polite 'busy, will get back shortly'\n"
+                f"Return ONLY a JSON array of 3 strings.\n\n"
+                f"{history_context}\nLatest message from {sender_name}: {last_text}"
+            )
+            url = (
+                f"https://generativelanguage.googleapis.com/v1beta/models/"
+                f"gemini-flash-lite-latest:generateContent?key={gemini_key}"
+            )
+            payload = {
+                "contents": [{"role": "user", "parts": [{"text": prompt}]}],
+                "generationConfig": {"temperature": 0.5, "responseMimeType": "application/json"},
+            }
+            try:
+                async with httpx.AsyncClient(timeout=8.0) as client:
+                    resp = await client.post(url, json=payload)
+                    if resp.status_code == 200:
+                        raw = (
+                            resp.json().get("candidates", [{}])[0]
+                            .get("content", {})
+                            .get("parts", [{}])[0]
+                            .get("text", "")
+                        )
+                        arr = json.loads(raw)
+                        if isinstance(arr, list) and len(arr) >= 2:
+                            return [str(x).strip() for x in arr[:3] if str(x).strip()]
+            except Exception as e:
+                logger.warning(f"[WhatsAppWeb] Suggestion generation fallback: {e}")
+
+        primary = await clone_engine.generate_reply(
+            incoming_message=last_text,
+            channel="whatsapp",
+            caller_name=sender_name,
+            context=history_context,
+        )
+        return [
+            primary,
+            "Haan bhai, thoda busy hu abhi — thodi der me reply karta hu.",
+            "Hey! Got your message, will get back to you shortly.",
+        ]
+
+    async def approve_pending_reply(self, approval_id: str, reply_text: str) -> Dict[str, str]:
+        item = next((p for p in self.pending_approvals if p["id"] == approval_id), None)
+        if not item:
+            raise ValueError("Pending approval not found or already handled.")
+        sent = await self._run_sync(self._send_to_contact_chat_sync, item["sender"], reply_text.strip())
+        if not sent:
+            raise RuntimeError(f"Could not open chat with '{item['sender']}' to send reply.")
+        self.pending_approvals = [p for p in self.pending_approvals if p["id"] != approval_id]
+        return {"status": "sent", "to": item["sender"], "reply": reply_text.strip()}
+
+    def dismiss_pending_reply(self, approval_id: str) -> Dict[str, str]:
+        self.pending_approvals = [p for p in self.pending_approvals if p["id"] != approval_id]
+        return {"status": "dismissed", "id": approval_id}
+
     async def _auto_reply_loop(self) -> None:
         from app.persona.clone_engine import clone_engine
+        from app.services.presence_service import check_user_in_front_of_laptop_sync
 
         while self.auto_reply_enabled:
             try:
@@ -513,30 +606,50 @@ class WhatsAppWebManager:
                     sender_name = item["sender_name"]
                     last_text = item["last_text"]
                     history_context = item["history_context"]
+                    contact_key = sender_name.lower().strip()
+                    dedup_key = f"{contact_key}:{last_text}"
 
-                    dedup_key = f"{sender_name}:{last_text}"
                     if dedup_key not in self._replied_keys:
+                        # Lock this message & contact immediately BEFORE async LLM/camera calls
                         self._replied_keys.add(dedup_key)
+                        self._contact_cooldowns[contact_key] = time.time()
                         if len(self._replied_keys) > 300:
                             self._replied_keys.clear()
 
-                        reply = await clone_engine.generate_reply(
-                            incoming_message=last_text,
-                            channel="whatsapp",
-                            caller_name=sender_name,
-                            context=history_context,
-                        )
-                        sent = await self._run_sync(self._send_in_active_chat_sync, sender_name, reply)
-                        if sent:
+                        # Quick webcam check: is Krushna sitting in front of laptop?
+                        presence = await asyncio.to_thread(check_user_in_front_of_laptop_sync)
+                        if presence.get("present"):
+                            suggestions = await self._generate_suggestions(
+                                sender_name, last_text, history_context, clone_engine
+                            )
+                            self.pending_approvals.append({
+                                "id": uuid.uuid4().hex[:10],
+                                "sender": sender_name,
+                                "incoming_text": last_text,
+                                "suggestions": suggestions,
+                                "created_at": time.time(),
+                            })
                             logger.info(
-                                f"[WhatsAppWeb] Context-aware auto-reply sent to {sender_name}: {reply[:60]}"
+                                f"[WhatsAppWeb] User present at laptop — queued permission popup for {sender_name}."
                             )
-                            from app.services.notification_service import send_mobile_notification
-                            await send_mobile_notification(
-                                title=f"WhatsApp Reply -> {sender_name}",
-                                message=f"Msg: {last_text[:90]}\nReply: {reply[:140]}",
-                                tags="speech_balloon",
+                        else:
+                            reply = await clone_engine.generate_reply(
+                                incoming_message=last_text,
+                                channel="whatsapp",
+                                caller_name=sender_name,
+                                context=history_context,
                             )
+                            sent = await self._run_sync(self._send_in_active_chat_sync, sender_name, reply)
+                            if sent:
+                                logger.info(
+                                    f"[WhatsAppWeb] User away — auto-replied once to {sender_name}: {reply[:60]}"
+                                )
+                                from app.services.notification_service import send_mobile_notification
+                                await send_mobile_notification(
+                                    title=f"WhatsApp Reply -> {sender_name}",
+                                    message=f"Msg: {last_text[:90]}\nReply: {reply[:140]}",
+                                    tags="speech_balloon",
+                                )
             except asyncio.CancelledError:
                 break
             except Exception as e:

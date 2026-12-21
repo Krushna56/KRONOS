@@ -27,6 +27,15 @@ class WhatsAppContactRequest(BaseModel):
     phone: str
 
 
+class WhatsAppApproveRequest(BaseModel):
+    id: str
+    reply: str
+
+
+class WhatsAppDismissRequest(BaseModel):
+    id: str
+
+
 @router.get("/login")
 async def api_whatsapp_login():
     """Open WhatsApp Web in a visible browser window for one-time QR scan."""
@@ -79,3 +88,26 @@ async def api_save_contact(req: WhatsAppContactRequest):
         return save_contact(req.name, req.phone)
     except ValueError as ve:
         raise HTTPException(status_code=400, detail=str(ve))
+
+
+@router.get("/pending-approvals")
+async def api_pending_approvals():
+    """List pending WhatsApp reply approvals (when user is in front of laptop)."""
+    return {"approvals": whatsapp_manager.pending_approvals}
+
+
+@router.post("/pending-approvals/approve")
+async def api_approve_pending(req: WhatsAppApproveRequest):
+    """Send user-approved reply for a pending WhatsApp message."""
+    try:
+        return await whatsapp_manager.approve_pending_reply(req.id, req.reply)
+    except ValueError as ve:
+        raise HTTPException(status_code=404, detail=str(ve))
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=str(e))
+
+
+@router.post("/pending-approvals/dismiss")
+async def api_dismiss_pending(req: WhatsAppDismissRequest):
+    """Dismiss a pending WhatsApp reply approval without sending."""
+    return whatsapp_manager.dismiss_pending_reply(req.id)
