@@ -281,6 +281,22 @@ async def ask_clone_stream(request: AskRequest):
         from app.services.conversation_memory import conversation_memory
         gemini_key = (getattr(settings, "GEMINI_API_KEY", "") or os.getenv("GEMINI_API_KEY", "")).strip()
 
+        # Check Google Calendar event creation intent
+        try:
+            from app.services.calendar_service import try_handle_calendar_command
+            cal_reply = await try_handle_calendar_command(request.message)
+            if cal_reply:
+                conversation_memory.add_turn("user", request.message, channel=request.channel or "voice")
+                conversation_memory.add_turn("model", cal_reply, channel=request.channel or "voice")
+                words = cal_reply.split(" ")
+                for i, word in enumerate(words):
+                    token = word + (" " if i < len(words) - 1 else "")
+                    yield f"data: {json.dumps({'token': token, 'done': False})}\n\n"
+                yield f"data: {json.dumps({'token': '', 'done': True})}\n\n"
+                return
+        except Exception as e:
+            logger.warning(f"Failed to handle calendar command in stream: {e}")
+
         # Check PC / Browser / File automation intent first
         try:
             from app.services.system_automation_service import try_handle_system_command

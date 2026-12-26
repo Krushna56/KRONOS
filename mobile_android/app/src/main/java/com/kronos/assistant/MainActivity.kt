@@ -8,6 +8,9 @@ import android.content.pm.PackageManager
 import android.graphics.Color
 import android.net.Uri
 import android.os.Bundle
+import android.os.Environment
+import android.provider.AlarmClock
+import android.provider.CalendarContract
 import android.provider.ContactsContract
 import android.provider.Settings
 import android.speech.RecognizerIntent
@@ -37,6 +40,7 @@ import okhttp3.Request
 import org.json.JSONObject
 import java.io.File
 import java.net.URLEncoder
+import java.util.Calendar
 import java.util.Locale
 
 class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
@@ -345,6 +349,146 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
     private fun tryLocalPhoneIntent(rawMsg: String): String? {
         val msg = normalizePhoneCommand(rawMsg)
         val q = msg.lowercase().trim()
+
+        // 0A. Set Alarm on Phone ("set alarm for 6:30 am", "alarm lagao 7 baje")
+        if ((q.contains("alarm") || q.contains("अलार्म")) &&
+            (q.contains("set") || q.contains("lagao") || q.contains("create") || q.contains("karo") || q.contains("for") || q.contains("at"))
+        ) {
+            val tm = Regex("(\\d{1,2})(?::(\\d{2}))?\\s*(am|pm)?", RegexOption.IGNORE_CASE).find(q)
+            if (tm != null) {
+                var hour = tm.groupValues[1].toIntOrNull() ?: 7
+                val min = tm.groupValues[2].toIntOrNull() ?: 0
+                val ampm = tm.groupValues[3].lowercase()
+                if (ampm == "pm" && hour < 12) hour += 12
+                if (ampm == "am" && hour == 12) hour = 0
+                val alarmIntent = Intent(AlarmClock.ACTION_SET_ALARM).apply {
+                    putExtra(AlarmClock.EXTRA_HOUR, hour.coerceIn(0, 23))
+                    putExtra(AlarmClock.EXTRA_MINUTES, min.coerceIn(0, 59))
+                    putExtra(AlarmClock.EXTRA_MESSAGE, "KRONOS Alarm")
+                    putExtra(AlarmClock.EXTRA_SKIP_UI, true)
+                }
+                return try {
+                    startActivity(alarmIntent)
+                    val hh = String.format(Locale.US, "%02d:%02d", hour.coerceIn(0, 23), min.coerceIn(0, 59))
+                    "Alarm set for $hh on your phone, sir."
+                } catch (_: Exception) {
+                    "Could not open Clock app to set alarm, sir."
+                }
+            }
+        }
+
+        // 0B. Set Timer on Phone ("set timer for 10 minutes")
+        if (q.contains("timer") && (q.contains("set") || q.contains("start") || q.contains("for"))) {
+            val secMatch = Regex("(\\d+)\\s*(min|minute|minutes|sec|second|seconds|hour|hours)").find(q)
+            if (secMatch != null) {
+                val n = secMatch.groupValues[1].toIntOrNull() ?: 1
+                val unit = secMatch.groupValues[2]
+                val seconds = when {
+                    unit.startsWith("hour") -> n * 3600
+                    unit.startsWith("min") -> n * 60
+                    else -> n
+                }
+                val timerIntent = Intent(AlarmClock.ACTION_SET_TIMER).apply {
+                    putExtra(AlarmClock.EXTRA_LENGTH, seconds)
+                    putExtra(AlarmClock.EXTRA_MESSAGE, "KRONOS Timer")
+                    putExtra(AlarmClock.EXTRA_SKIP_UI, false)
+                }
+                return try {
+                    startActivity(timerIntent)
+                    "Timer set for $n $unit, sir."
+                } catch (_: Exception) {
+                    "Could not set timer on your phone, sir."
+                }
+            }
+        }
+
+        // 0C. Add Calendar Event / Reminder on Phone ("add event ...", "set reminder ...")
+        if ((q.contains("event") || q.contains("reminder") || q.contains("meeting") || q.contains("calendar")) &&
+            (q.contains("add") || q.contains("create") || q.contains("set") || q.contains("schedule"))
+        ) {
+            // If KRONOS Server URL is connected, let backend add directly to Google Calendar
+            if (client.serverUrl.isBlank()) {
+                val cal = Calendar.getInstance()
+                if (q.contains("tomorrow") || q.contains("kal")) cal.add(Calendar.DAY_OF_YEAR, 1)
+                val tm = Regex("(\\d{1,2})(?::(\\d{2}))?\\s*(am|pm)?", RegexOption.IGNORE_CASE).find(q)
+                if (tm != null) {
+                    var hour = tm.groupValues[1].toIntOrNull() ?: 10
+                    val min = tm.groupValues[2].toIntOrNull() ?: 0
+                    val ampm = tm.groupValues[3].lowercase()
+                    if (ampm == "pm" && hour < 12) hour += 12
+                    if (ampm == "am" && hour == 12) hour = 0
+                    cal.set(Calendar.HOUR_OF_DAY, hour.coerceIn(0, 23))
+                    cal.set(Calendar.MINUTE, min.coerceIn(0, 59))
+                }
+                val title = msg
+                    .replace(Regex("(?i)\\b(add|create|set|schedule|an|a|new|event|reminder|meeting|to|in|on|my|calendar|tomorrow|today|at)\\b"), " ")
+                    .replace(Regex("\\d{1,2}(:\\d{2})?\\s*(am|pm)?", RegexOption.IGNORE_CASE), " ")
+                    .replace(Regex("\\s+"), " ")
+                    .trim()
+                    .ifBlank { "KRONOS Reminder" }
+
+                val startMs = cal.timeInMillis
+                val endMs = startMs + 60 * 60 * 1000L
+                val calIntent = Intent(Intent.ACTION_INSERT).apply {
+                    data = CalendarContract.Events.CONTENT_URI
+                    putExtra(CalendarContract.Events.TITLE, title)
+                    putExtra(CalendarContract.EXTRA_EVENT_BEGIN_TIME, startMs)
+                    putExtra(CalendarContract.EXTRA_EVENT_END_TIME, endMs)
+                }
+                return try {
+                    startActivity(calIntent)
+                    "Opened Calendar event \"$title\" on your phone, sir."
+                } catch (_: Exception) {
+                    "Could not open Phone Calendar, sir."
+                }
+            }
+        }
+
+        // 0D. Phone Local Files (Create / Read / Edit / Delete inside app's KRONOS_Files folder when serverUrl blank)
+        val hasFileWord = q.contains("file") || Regex("\\b[\\w\\-]+\\.(txt|md|py|json|csv|html)\\b").containsMatchIn(q)
+        val hasFileAction = Regex("\\b(create|make|write|read|show|edit|replace|delete|remove)\\b").containsMatchIn(q)
+        if (hasFileWord && hasFileAction && client.serverUrl.isBlank()) {
+            val fnMatch = Regex("\\b([\\w\\-]+\\.(txt|md|py|json|csv|html|js))\\b", RegexOption.IGNORE_CASE).find(msg)
+                ?: return "Please include a filename like notes.txt, sir."
+            val fileName = fnMatch.groupValues[1]
+            val baseDir = File(getExternalFilesDir(Environment.DIRECTORY_DOCUMENTS) ?: filesDir, "KRONOS_Files")
+            baseDir.mkdirs()
+            val target = File(baseDir, fileName)
+
+            if (Regex("\\b(delete|remove)\\b").containsMatchIn(q)) {
+                return if (target.exists() && target.delete()) {
+                    "Deleted phone file $fileName, sir."
+                } else {
+                    "File $fileName not found on phone, sir."
+                }
+            }
+            if (Regex("\\b(read|show)\\b").containsMatchIn(q)) {
+                return if (target.exists()) {
+                    "Contents of $fileName:\n${target.readText()}"
+                } else {
+                    "File $fileName not found on phone, sir."
+                }
+            }
+            if (Regex("\\b(edit|replace)\\b").containsMatchIn(q)) {
+                if (!target.exists()) return "File $fileName not found on phone, sir."
+                val rep = Regex("replace\\s+['\"]?(.+?)['\"]?\\s+with\\s+['\"]?(.+?)['\"]?$", RegexOption.IGNORE_CASE).find(msg)
+                return if (rep != null) {
+                    val updated = target.readText().replace(rep.groupValues[1], rep.groupValues[2])
+                    target.writeText(updated)
+                    "Updated $fileName on your phone, sir:\n$updated"
+                } else {
+                    val extra = msg.substringAfter(fileName, "").trim()
+                    if (extra.isNotBlank()) target.appendText("\n$extra")
+                    "Updated $fileName on your phone, sir."
+                }
+            }
+            if (Regex("\\b(create|make|write)\\b").containsMatchIn(q)) {
+                val withMatch = Regex("\\b(?:with|content|text)\\s+(.+)$", RegexOption.IGNORE_CASE).find(msg)
+                val content = withMatch?.groupValues?.get(1)?.trim() ?: ""
+                target.writeText(content)
+                return "Created $fileName on your phone (${target.absolutePath}), sir."
+            }
+        }
 
         val hasWa = q.contains("whatsapp") || q.contains("wp")
         val hasContactAction = q.contains("send") || q.contains("bhej") || q.contains("msg") ||

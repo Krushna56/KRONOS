@@ -65,6 +65,8 @@ FILE_DEVANAGARI_MAP = {
     "डाउनलोड्स": "downloads",
     "ओपन": "open",
     "खोलो": "open",
+    "डिलीट": "delete",
+    "हटाओ": "delete",
     "पर": "par",
     "में": "mein",
 }
@@ -72,6 +74,7 @@ FILE_DEVANAGARI_MAP = {
 FILE_ACTION_WORDS = (
     "read", "open", "show", "edit", "change", "update", "modify",
     "replace", "fix", "add", "create", "make", "write", "find", "list",
+    "delete", "remove",
 )
 
 
@@ -339,7 +342,21 @@ async def try_handle_file_command(user_message: str) -> Optional[str]:
             f"```\n{content[:900]}\n```"
         )
 
-    # 4. READ / SHOW / OPEN file
+    # 4. DELETE / REMOVE file
+    if any(re.search(rf"\b{w}\b", q) for w in ("delete", "remove")):
+        target, err = resolve_target_file(norm_msg, must_exist=True)
+        if err or not target:
+            return f"❌ {err}"
+        if target.name in (".env", "gmail_token.json", "calendar_token.json", "gmail_credentials.json"):
+            return f"❌ Protected credential file `{target.name}` cannot be deleted via chat, sir."
+        try:
+            target.unlink()
+            logger.info(f"[FileAuto] Deleted {target}")
+            return f"Done, sir. Deleted file `{target}`."
+        except Exception as e:
+            return f"❌ Could not delete `{target}`: {e}"
+
+    # 5. READ / SHOW / OPEN file
     if any(re.search(rf"\b{w}\b", q) for w in ("read", "show", "open")):
         target, err = resolve_target_file(norm_msg, must_exist=True)
         if err or not target:

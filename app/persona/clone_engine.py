@@ -117,6 +117,17 @@ class CloneEngine:
             except Exception as ex:
                 logger.warning(f"Failed to fetch calendar context: {ex}")
 
+        # Check for Google Calendar event creation intent
+        try:
+            from app.services.calendar_service import try_handle_calendar_command
+            cal_reply = await try_handle_calendar_command(incoming_message)
+            if cal_reply:
+                self._add_to_history("user", incoming_message, channel=channel)
+                self._add_to_history("model", cal_reply, channel=channel)
+                return cal_reply
+        except Exception as ex:
+            logger.warning(f"Failed to handle calendar command: {ex}")
+
         # Check for PC / Browser / File automation intents
         try:
             from app.services.system_automation_service import try_handle_system_command

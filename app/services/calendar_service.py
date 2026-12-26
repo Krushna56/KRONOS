@@ -13,7 +13,10 @@ from typing import List, Dict, Any, Optional
 from app.core.config import settings
 from app.core.logger import logger
 
-SCOPES = ["https://www.googleapis.com/auth/calendar.readonly"]
+SCOPES = [
+    "https://www.googleapis.com/auth/calendar.readonly",
+    "https://www.googleapis.com/auth/calendar.events",
+]
 
 
 class GoogleCalendarService:
@@ -308,6 +311,143 @@ class GoogleCalendarService:
                 return "All Day"
         except Exception:
             return iso_string
+
+    def create_event(
+        self,
+        summary: str,
+        start_iso: str,
+        end_iso: str,
+        description: str = "Created by KRONOS AI",
+    ) -> Dict[str, Any]:
+        """Insert a new event into the user's primary Google Calendar."""
+        service = self.get_service()
+        if not service:
+            raise RuntimeError(
+                "Google Calendar is not authorized. Open /api/calendar/auth first."
+            )
+        event_body = {
+            "summary": summary,
+            "description": description,
+            "start": {"dateTime": start_iso, "timeZone": "Asia/Kolkata"},
+            "end": {"dateTime": end_iso, "timeZone": "Asia/Kolkata"},
+        }
+        created = service.events().insert(calendarId="primary", body=event_body).execute()
+        return {
+            "id": created.get("id"),
+            "summary": created.get("summary", summary),
+            "start": start_iso,
+            "link": created.get("htmlLink", ""),
+        }
+
+
+def is_create_event_intent(message: str) -> bool:
+    q = (message or "").lower()
+    has_action = any(w in q for w in ("add", "create", "schedule", "set", "book", "lagao", "rakho"))
+    has_target = any(w in q for w in ("event", "meeting", "reminder", "calendar", "calender", "appointment"))
+    return has_action and has_target
+
+
+def _fallback_parse_event(user_message: str, now_local: datetime.datetime) -> Dict[str, str]:
+    """Deterministic fallback parser for 'tomorrow/today at 4 PM' when Gemini is unavailable."""
+    import re
+    q = user_message.lower()
+    base_dt = now_local
+    if "tomorrow" in q or "kal" in q:
+        base_dt = base_dt + datetime.timedelta(days=1)
+
+    tm = re.search(r"(\d{1,2})(?::(\d{2}))?\s*(am|pm)?", q, re.IGNORECASE)
+    hour, minute = 10, 0
+    if tm:
+        hour = int(tm.group(1))
+        minute = int(tm.group(2) or 0)
+        ampm = (tm.group(3) or "").lower()
+        if ampm == "pm" and hour < 12:
+            hour += 12
+        elif ampm == "am" and hour == 12:
+            hour = 0
+
+    start_dt = base_dt.replace(hour=max(0, min(23, hour)), minute=max(0, min(59, minute)), second=0, microsecond=0)
+    end_dt = start_dt + datetime.timedelta(hours=1)
+    title = re.sub(
+        r"\b(add|create|schedule|set|book|an|a|new|event|meeting|reminder|calendar|calender|to|in|on|my|tomorrow|today|kal|at)\b",
+        " ",
+        user_message,
+        flags=re.IGNORECASE,
+    )
+    title = re.sub(r"\d{1,2}(:\d{2})?\s*(am|pm)?", " ", title, flags=re.IGNORECASE)
+    title = re.sub(r"\s+", " ", title).strip() or "KRONOS Event"
+    return {
+        "summary": title,
+        "start_iso": start_dt.isoformat(),
+        "end_iso": end_dt.isoformat(),
+    }
+
+
+async def try_handle_calendar_command(user_message: str) -> Optional[str]:
+    """Parse natural-language event details via Gemini (with local fallback) and add to Google Calendar."""
+    if not is_create_event_intent(user_message):
+        return None
+
+    import httpx
+    now_local = datetime.datetime.now().astimezone()
+    gemini_key = (getattr(settings, "GEMINI_API_KEY", "") or os.getenv("GEMINI_API_KEY", "")).strip()
+
+    parsed = None
+    if gemini_key:
+        prompt = (
+            f"Current local date/time in Asia/Kolkata (+05:30) is {now_local.isoformat()}.\n"
+            f"Extract the calendar event details from this user instruction.\n"
+            f"Return ONLY valid JSON with keys: 'summary' (string), 'start_iso' (ISO-8601 with +05:30), "
+            f"'end_iso' (ISO-8601 with +05:30, default 1 hour after start).\n\n"
+            f"Instruction: {user_message}"
+        )
+        payload = {
+            "contents": [{"role": "user", "parts": [{"text": prompt}]}],
+            "generationConfig": {"temperature": 0.1, "responseMimeType": "application/json"},
+        }
+        for model_name in ("gemini-flash-lite-latest", "gemini-3.1-flash-lite", "gemini-3.5-flash-lite"):
+            url = (
+                f"https://generativelanguage.googleapis.com/v1beta/models/"
+                f"{model_name}:generateContent?key={gemini_key}"
+            )
+            try:
+                async with httpx.AsyncClient(timeout=6.0) as client:
+                    resp = await client.post(url, json=payload)
+                    if resp.status_code == 200:
+                        raw = (
+                            resp.json().get("candidates", [{}])[0]
+                            .get("content", {})
+                            .get("parts", [{}])[0]
+                            .get("text", "")
+                        )
+                        parsed = json.loads(raw)
+                        break
+            except Exception:
+                continue
+
+    if not parsed or "start_iso" not in parsed or "end_iso" not in parsed:
+        parsed = _fallback_parse_event(user_message, now_local)
+
+    summary = str(parsed.get("summary") or "KRONOS Event").strip()
+    start_iso = str(parsed["start_iso"]).strip()
+    end_iso = str(parsed["end_iso"]).strip()
+
+    try:
+        import asyncio
+        created = await asyncio.to_thread(calendar_service.create_event, summary, start_iso, end_iso)
+        return (
+            f"Done, sir. Added event to your Google Calendar:\n"
+            f"- **Event:** {created['summary']}\n"
+            f"- **Start:** {created['start']}"
+        )
+    except Exception as e:
+        err_str = str(e)
+        if "insufficientPermissions" in err_str or "403" in err_str:
+            return (
+                "❌ Calendar write permission needed, sir. Please re-authorize once at "
+                "`http://127.0.0.1:8000/api/calendar/auth` to enable adding events."
+            )
+        return f"❌ Failed to add Google Calendar event: {e}"
 
 
 calendar_service = GoogleCalendarService()
