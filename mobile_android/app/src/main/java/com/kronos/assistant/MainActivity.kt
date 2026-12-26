@@ -8,6 +8,7 @@ import android.content.pm.PackageManager
 import android.graphics.Color
 import android.net.Uri
 import android.os.Bundle
+import android.provider.ContactsContract
 import android.provider.Settings
 import android.speech.RecognizerIntent
 import android.speech.tts.TextToSpeech
@@ -285,39 +286,140 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
         }
     }
 
-    private fun tryLocalPhoneIntent(msg: String): String? {
+    private fun normalizePhoneCommand(input: String): String {
+        val devMap = mapOf(
+            "ओपन" to "open", "खोलो" to "open", "खोल" to "open",
+            "चलाओ" to "play", "प्ले" to "play", "स्टार्ट" to "start",
+            "लॉन्च" to "launch", "करो" to "karo", "भेजो" to "send",
+            "मैसेज" to "msg", "व्हाट्सएप" to "whatsapp", "वाट्सएप" to "whatsapp",
+            "यूट्यूब" to "youtube", "युटुब" to "youtube",
+            "इंस्टाग्राम" to "instagram", "स्पॉटिफाई" to "spotify",
+            "क्रोम" to "chrome", "जीमेल" to "gmail", "सेटिंग्स" to "settings",
+            "कैमरा" to "camera", "फोन" to "phone", "कैलकुलेटर" to "calculator",
+            "में" to "in", "पर" to "on", "को" to "to", "का" to " "
+        )
+        var out = input
+        for ((k, v) in devMap) {
+            out = out.replace(k, " $v ")
+        }
+        return out.replace(Regex("\\s+"), " ").trim()
+    }
+
+    private fun lookupContactPhoneByName(nameQuery: String): Pair<String, String>? {
+        if (ContextCompat.checkSelfPermission(this, Manifest.permission.READ_CONTACTS)
+            != PackageManager.PERMISSION_GRANTED
+        ) {
+            return null
+        }
+        val cleanQuery = nameQuery.lowercase().trim()
+        if (cleanQuery.length < 2) return null
+
+        val cursor = contentResolver.query(
+            ContactsContract.CommonDataKinds.Phone.CONTENT_URI,
+            arrayOf(
+                ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME,
+                ContactsContract.CommonDataKinds.Phone.NUMBER
+            ),
+            null,
+            null,
+            null
+        )
+        cursor?.use { c ->
+            val nameIdx = c.getColumnIndex(ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME)
+            val numIdx = c.getColumnIndex(ContactsContract.CommonDataKinds.Phone.NUMBER)
+            var partialMatch: Pair<String, String>? = null
+            while (c.moveToNext()) {
+                val dName = c.getString(nameIdx)?.trim() ?: continue
+                val num = c.getString(numIdx)?.trim() ?: continue
+                val dLower = dName.lowercase()
+                if (dLower == cleanQuery) return Pair(dName, num)
+                if (partialMatch == null && (dLower.contains(cleanQuery) || cleanQuery.contains(dLower))) {
+                    partialMatch = Pair(dName, num)
+                }
+            }
+            return partialMatch
+        }
+        return null
+    }
+
+    private fun tryLocalPhoneIntent(rawMsg: String): String? {
+        val msg = normalizePhoneCommand(rawMsg)
         val q = msg.lowercase().trim()
 
-        val isWaSend = (q.contains("whatsapp") || q.contains("wp")) &&
-            (q.contains("send") || q.contains("bhej") || q.contains("msg") || q.contains("message") || q.contains("karo") || q.contains("text"))
-        if (isWaSend) {
+        val hasWa = q.contains("whatsapp") || q.contains("wp")
+        val hasContactAction = q.contains("send") || q.contains("bhej") || q.contains("msg") ||
+            q.contains("message") || q.contains("chat") || q.contains("open") || q.contains("kholo")
+
+        // 1. Open WhatsApp chat or send WhatsApp message by Phone Number OR Contact Name
+        if (hasWa && hasContactAction) {
             val phoneMatch = Regex("(\\+?\\d[\\d\\s\\-]{8,16}\\d)").find(msg)
-                ?: return "Please include your friend's phone number (e.g. +919876543210) so I can open their WhatsApp chat, sir."
-            var digits = phoneMatch.value.replace(Regex("\\D"), "")
-            if (digits.length == 10) digits = "91$digits"
+            val isGenericOpenOnly = Regex("^(please\\s+)?(open|launch|start)\\s+whatsapp(\\s+app)?$").matches(q)
 
-            var body = msg.replace(phoneMatch.value, "")
-                .replace(Regex("(?i)\\b(send|whatsapp|wp|msg|message|to|ko|pe|par|karo|bhejo|bhej|saying|bol|likho|that|friend|frnd)\\b"), " ")
-                .replace(Regex("\\s+"), " ")
-                .trim()
-            if (body.isBlank()) body = "Hello!"
+            if (!isGenericOpenOnly) {
+                var targetDigits: String? = null
+                var displayTarget = ""
+                var body = msg
 
-            val waUri = Uri.parse("https://api.whatsapp.com/send?phone=$digits&text=${URLEncoder.encode(body, "UTF-8")}")
-            val intent = Intent(Intent.ACTION_VIEW, waUri).apply { setPackage("com.whatsapp") }
-            return try {
-                startActivity(intent)
-                "Opened WhatsApp chat for +$digits with \"$body\", sir. Tap Send in WhatsApp to deliver."
-            } catch (_: Exception) {
-                startActivity(Intent(Intent.ACTION_VIEW, waUri))
-                "Opened WhatsApp link for +$digits, sir."
+                if (phoneMatch != null) {
+                    var digits = phoneMatch.value.replace(Regex("\\D"), "")
+                    if (digits.length == 10) digits = "91$digits"
+                    targetDigits = digits
+                    displayTarget = "+$digits"
+                    body = body.replace(phoneMatch.value, "")
+                } else {
+                    // Try resolving contact name from phone's Contacts
+                    if (ContextCompat.checkSelfPermission(this, Manifest.permission.READ_CONTACTS)
+                        != PackageManager.PERMISSION_GRANTED
+                    ) {
+                        requestPermissions(arrayOf(Manifest.permission.READ_CONTACTS), 102)
+                        return "Please allow Contacts permission so I can find your contact in WhatsApp, sir, then try again."
+                    }
+                    val candidateName = q
+                        .replace(Regex("\\b(please|open|launch|start|send|whatsapp|wp|msg|message|chat|with|to|in|on|karo|bhej|saying|bol|likho|contact)\\b"), " ")
+                        .replace(Regex("\\s+"), " ")
+                        .trim()
+                        .split(" ")
+                        .take(2)
+                        .joinToString(" ")
+                    val found = lookupContactPhoneByName(candidateName)
+                        ?: lookupContactPhoneByName(candidateName.split(" ").firstOrNull() ?: "")
+                    if (found != null) {
+                        var digits = found.second.replace(Regex("\\D"), "")
+                        if (digits.length == 10) digits = "91$digits"
+                        targetDigits = digits
+                        displayTarget = "${found.first} (+$digits)"
+                        body = body.replace(Regex("(?i)\\b${Regex.escape(found.first)}\\b"), "")
+                            .replace(Regex("(?i)\\b${Regex.escape(candidateName)}\\b"), "")
+                    }
+                }
+
+                if (targetDigits != null) {
+                    val cleanBody = body
+                        .replace(Regex("(?i)\\b(please|open|launch|start|send|whatsapp|wp|msg|message|chat|with|to|in|on|karo|bhej|saying|bol|likho|contact)\\b"), " ")
+                        .replace(Regex("\\s+"), " ")
+                        .trim()
+                    val url = if (cleanBody.isNotBlank() && (q.contains("send") || q.contains("saying") || q.contains("msg") || q.contains("bhej"))) {
+                        "https://api.whatsapp.com/send?phone=$targetDigits&text=${URLEncoder.encode(cleanBody, "UTF-8")}"
+                    } else {
+                        "https://api.whatsapp.com/send?phone=$targetDigits"
+                    }
+                    val intent = Intent(Intent.ACTION_VIEW, Uri.parse(url)).apply { setPackage("com.whatsapp") }
+                    return try {
+                        startActivity(intent)
+                        "Opened WhatsApp chat for $displayTarget, sir."
+                    } catch (_: Exception) {
+                        startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
+                        "Opened WhatsApp link for $displayTarget, sir."
+                    }
+                }
             }
         }
 
-        val isOpen = q.contains("open ") || q.contains("kholo") || q.contains("play ") || q.contains("launch ")
+        val isOpen = Regex("\\b(open|kholo|play|launch|start)\\b").containsMatchIn(q)
         if (!isOpen) return null
 
         if (q.contains("youtube")) {
-            val query = q.replace(Regex(".*youtube\\s*(par|pe|search|play|kholo|open)?\\s*"), "").trim()
+            val query = q.replace(Regex(".*youtube\\s*(par|pe|on|in|search|play|kholo|open)?\\s*"), "").trim()
             val url = if (query.isNotBlank()) {
                 "https://www.youtube.com/results?search_query=${URLEncoder.encode(query, "UTF-8")}"
             } else {
@@ -335,21 +437,43 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
             return "Opened Phone Settings, sir."
         }
 
+        val knownPackages = mapOf(
+            "whatsapp" to "com.whatsapp",
+            "instagram" to "com.instagram.android",
+            "spotify" to "com.spotify.music",
+            "gmail" to "com.google.android.gm",
+            "chrome" to "com.android.chrome",
+            "maps" to "com.google.android.apps.maps",
+            "telegram" to "org.telegram.messenger",
+            "calculator" to "com.google.android.calculator"
+        )
+        for ((key, pkg) in knownPackages) {
+            if (q.contains(key)) {
+                val launch = packageManager.getLaunchIntentForPackage(pkg)
+                if (launch != null) {
+                    startActivity(launch)
+                    return "Opened ${key.replaceFirstChar { it.uppercase() }} on your phone, sir."
+                }
+            }
+        }
+
         val targetName = q
             .replace(Regex("\\b(please|open|launch|start|kholo|karo|app|application|in|on|my|phone|mobile)\\b"), " ")
             .replace(Regex("\\s+"), " ")
             .trim()
 
         if (targetName.isNotBlank()) {
-            val installed = packageManager.getInstalledApplications(PackageManager.GET_META_DATA)
-            for (appInfo in installed) {
-                val label = packageManager.getApplicationLabel(appInfo).toString().lowercase()
-                if (label == targetName || label.contains(targetName)) {
-                    val launchIntent = packageManager.getLaunchIntentForPackage(appInfo.packageName)
+            // Query all launcher activities (more reliable than getInstalledApplications on Android 11+)
+            val mainIntent = Intent(Intent.ACTION_MAIN, null).addCategory(Intent.CATEGORY_LAUNCHER)
+            val activities = packageManager.queryIntentActivities(mainIntent, 0)
+            for (ri in activities) {
+                val label = ri.loadLabel(packageManager).toString()
+                val labelLower = label.lowercase()
+                if (labelLower == targetName || labelLower.contains(targetName) || targetName.contains(labelLower)) {
+                    val launchIntent = packageManager.getLaunchIntentForPackage(ri.activityInfo.packageName)
                     if (launchIntent != null) {
                         startActivity(launchIntent)
-                        val niceName = packageManager.getApplicationLabel(appInfo).toString()
-                        return "Opened $niceName on your phone, sir."
+                        return "Opened $label on your phone, sir."
                     }
                 }
             }
