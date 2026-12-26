@@ -128,6 +128,17 @@ class CloneEngine:
         except Exception as ex:
             logger.warning(f"Failed to handle calendar command: {ex}")
 
+        # Check for on-demand Screen Reader / Reply Drafter intent
+        try:
+            from app.services.screen_assist_service import try_handle_screen_command
+            screen_reply = await try_handle_screen_command(incoming_message)
+            if screen_reply:
+                self._add_to_history("user", incoming_message, channel=channel)
+                self._add_to_history("model", screen_reply, channel=channel)
+                return screen_reply
+        except Exception as ex:
+            logger.warning(f"Failed to handle screen command: {ex}")
+
         # Check for PC / Browser / File automation intents
         try:
             from app.services.system_automation_service import try_handle_system_command

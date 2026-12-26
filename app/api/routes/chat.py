@@ -297,6 +297,22 @@ async def ask_clone_stream(request: AskRequest):
         except Exception as e:
             logger.warning(f"Failed to handle calendar command in stream: {e}")
 
+        # Check on-demand Screen Reader / Reply Drafter intent
+        try:
+            from app.services.screen_assist_service import try_handle_screen_command
+            screen_reply = await try_handle_screen_command(request.message)
+            if screen_reply:
+                conversation_memory.add_turn("user", request.message, channel=request.channel or "voice")
+                conversation_memory.add_turn("model", screen_reply, channel=request.channel or "voice")
+                words = screen_reply.split(" ")
+                for i, word in enumerate(words):
+                    token = word + (" " if i < len(words) - 1 else "")
+                    yield f"data: {json.dumps({'token': token, 'done': False})}\n\n"
+                yield f"data: {json.dumps({'token': '', 'done': True})}\n\n"
+                return
+        except Exception as e:
+            logger.warning(f"Failed to handle screen command in stream: {e}")
+
         # Check PC / Browser / File automation intent first
         try:
             from app.services.system_automation_service import try_handle_system_command

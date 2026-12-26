@@ -134,6 +134,7 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
         // Connections & Settings controls
         val switchAuto = findViewById<Switch>(R.id.switchAutoReply)
         val btnGrantNotif = findViewById<Button>(R.id.btnGrantNotif)
+        val btnGrantScreen = findViewById<Button>(R.id.btnGrantScreen)
         val etServerUrl = findViewById<EditText>(R.id.etServerUrl)
         val etGeminiKey = findViewById<EditText>(R.id.etGeminiKey)
         val btnSaveConnections = findViewById<Button>(R.id.btnSaveConnections)
@@ -155,6 +156,10 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
 
         btnGrantNotif.setOnClickListener {
             startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS))
+        }
+
+        btnGrantScreen.setOnClickListener {
+            startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
         }
 
         btnSaveConnections.setOnClickListener {
@@ -279,6 +284,23 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
         if (localActionReply != null) {
             appendLog("KRONOS CLONE", localActionReply)
             speak(localActionReply)
+            return
+        }
+
+        if (KronosScreenService.isScreenIntent(msg)) {
+            if (!KronosScreenService.hasCapturedScreen()) {
+                val hint = "Screen Reader needs 1-time permission or a recent app screen, sir. Open Connections -> 'Grant Screen Access (1-Time)', enable KRONOS Screen Reader, then open your chat and ask me again."
+                appendLog("KRONOS CLONE", hint)
+                speak(hint)
+                return
+            }
+            val screenPrompt = KronosScreenService.buildScreenPrompt(msg)
+            tvOrbState.text = "READING SCREEN..."
+            lifecycleScope.launch {
+                val reply = client.askKronos(message = screenPrompt, channel = "chat")
+                appendLog("KRONOS CLONE", reply)
+                speak(reply)
+            }
             return
         }
 

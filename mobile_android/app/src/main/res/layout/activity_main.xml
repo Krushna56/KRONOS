@@ -323,6 +323,15 @@
                         android:backgroundTint="#1E293B"
                         android:text="🔔 Grant Notification Access (1-Time)"
                         android:textColor="#00F0FF" />
+
+                    <Button
+                        android:id="@+id/btnGrantScreen"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="8dp"
+                        android:backgroundTint="#1E293B"
+                        android:text="👁️ Grant Screen Access (1-Time)"
+                        android:textColor="#00F0FF" />
                 </LinearLayout>
 
                 <!-- Laptop / Cloud Server Bridge Card -->
