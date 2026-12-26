@@ -325,6 +325,9 @@ async def get_app_settings():
         "groq_api_key_masked": _mask_secret(getattr(settings, "GROQ_API_KEY", "")),
         "ntfy_topic": getattr(settings, "NTFY_TOPIC", "") or "",
         "remote_access_on_boot": bool(getattr(settings, "REMOTE_ACCESS_ON_BOOT", False)),
+        "discord_token_masked": _mask_secret(getattr(settings, "DISCORD_BOT_TOKEN", "")),
+        "linkedin_token_masked": _mask_secret(getattr(settings, "LINKEDIN_ACCESS_TOKEN", "")),
+        "smtp_password_masked": _mask_secret(getattr(settings, "SMTP_PASSWORD", "")),
         "memory_recent_turns": len(conversation_memory.recent),
         "memory_archived_turns": len(conversation_memory.archive),
     }

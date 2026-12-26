@@ -1422,10 +1422,31 @@
             'shant', 'shant ho ja', 'bas karo', 'ruko', 'stop talking', 'bolna band'
         ];
 
-        function onVoiceModeChange() {
+        async function onVoiceModeChange() {
             const select = document.getElementById('voice-activation-mode');
             currentVoiceMode = select.value;
+            const setVoice = document.getElementById('set-voice-mode');
+            if (setVoice) setVoice.value = currentVoiceMode;
             stopAllSpeechAndMic();
+
+            // Persist voice mode change so refresh keeps it
+            try {
+                const cur = await (await authFetch('/api/settings')).json();
+                await authFetch('/api/settings', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({
+                        assistant_name: cur.assistant_name || 'KRONOS',
+                        user_name: cur.user_name || 'Krushna',
+                        default_voice_mode: currentVoiceMode,
+                        response_language: cur.response_language || 'auto',
+                        context_window_turns: cur.context_window_turns || 20,
+                        whatsapp_auto_reply_on_boot: cur.whatsapp_auto_reply_on_boot !== false,
+                        remote_access_on_boot: !!cur.remote_access_on_boot,
+                        ntfy_topic: cur.ntfy_topic || '',
+                    })
+                });
+            } catch (e) {}
 
             const badge = document.getElementById('voice-state-badge');
             const btnText = document.getElementById('btn-mic-text');
@@ -2303,14 +2324,43 @@
                 const d = await res.json();
                 document.getElementById('set-assistant-name').value = d.assistant_name || 'KRONOS';
                 document.getElementById('set-user-name').value = d.user_name || 'Krushna';
-                document.getElementById('set-voice-mode').value = d.default_voice_mode || 'push_to_talk';
+
+                const voiceMode = d.default_voice_mode || 'push_to_talk';
+                document.getElementById('set-voice-mode').value = voiceMode;
+                const topVoiceSel = document.getElementById('voice-activation-mode');
+                if (topVoiceSel && topVoiceSel.value !== voiceMode) {
+                    topVoiceSel.value = voiceMode;
+                    currentVoiceMode = voiceMode;
+                }
+
                 applyLanguageSetting(d.response_language || 'auto');
                 document.getElementById('set-context-turns').value = d.context_window_turns || 20;
                 document.getElementById('set-wa-boot').checked = d.whatsapp_auto_reply_on_boot !== false;
                 document.getElementById('set-remote-boot').checked = !!d.remote_access_on_boot;
                 document.getElementById('set-ntfy-topic').value = d.ntfy_topic || '';
-                document.getElementById('mask-gemini').innerText = d.gemini_api_key_masked || 'not set';
-                document.getElementById('mask-groq').innerText = d.groq_api_key_masked || 'not set';
+
+                const gMask = d.gemini_api_key_masked || '';
+                const grMask = d.groq_api_key_masked || '';
+                document.getElementById('mask-gemini').innerText = gMask ? `Saved: ${gMask}` : 'not set';
+                document.getElementById('mask-groq').innerText = grMask ? `Saved: ${grMask}` : 'not set';
+                const gInput = document.getElementById('set-gemini-key');
+                const grInput = document.getElementById('set-groq-key');
+                if (gInput && !gInput.value) gInput.placeholder = gMask ? `Saved (${gMask}) — leave blank to keep` : 'Enter new Gemini API Key...';
+                if (grInput && !grInput.value) grInput.placeholder = grMask ? `Saved (${grMask}) — leave blank to keep` : 'Enter new Groq API Key...';
+
+                if (d.smtp_password_masked) {
+                    const sp = document.getElementById('smtp-pass');
+                    if (sp && !sp.value) sp.placeholder = `Saved (${d.smtp_password_masked}) — leave blank to keep`;
+                }
+                if (d.discord_token_masked) {
+                    const dc = document.getElementById('discord-token-input');
+                    if (dc && !dc.value) dc.placeholder = `Saved (${d.discord_token_masked}) — leave blank to keep`;
+                }
+                if (d.linkedin_token_masked) {
+                    const li = document.getElementById('linkedin-token-input');
+                    if (li && !li.value) li.placeholder = `Saved (${d.linkedin_token_masked}) — leave blank to keep`;
+                }
+
                 document.getElementById('mem-recent-count').innerText = d.memory_recent_turns ?? 0;
                 document.getElementById('mem-archive-count').innerText = d.memory_archived_turns ?? 0;
             } catch (e) {}
@@ -2335,7 +2385,9 @@
                 body: JSON.stringify(payload)
             });
             if (res.ok) {
-                document.getElementById('settings-msg').innerText = '✅ Settings saved!';
+                document.getElementById('set-gemini-key').value = '';
+                document.getElementById('set-groq-key').value = '';
+                document.getElementById('settings-msg').innerText = '✅ Settings & API keys saved permanently!';
                 loadSettings();
             }
         }
