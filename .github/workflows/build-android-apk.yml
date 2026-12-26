@@ -57,8 +57,9 @@ jobs:
         uses: softprops/action-gh-release@v2
         with:
           tag_name: kronos-latest
-          name: KRONOS Android Latest (Build #${{ github.run_number }})
+          name: KRONOS Android v2.0 (Build #${{ github.run_number }})
           body: "Automated KRONOS Android APK build #${{ github.run_number }} (${{ github.sha }})"
           files: mobile_android/app/build/outputs/apk/debug/app-debug.apk
+          overwrite_files: true
           prerelease: false
           make_latest: true
