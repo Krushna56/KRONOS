@@ -100,7 +100,7 @@ async def lifespan(app: FastAPI):
                     for t in ngrok.get_tunnels():
                         ngrok.disconnect(t.public_url)
                     remote_url = ngrok.connect(8000, "http").public_url
-                    logger.info(f"🌐 [Boot] Remote Mobile Control URL: {remote_url}")
+                    logger.info(f"🌐  [Boot] Remote Mobile Control URL: {remote_url}")
                 except Exception as ne:
                     logger.warning(f"[Boot] Remote ngrok tunnel skipped: {ne}")
 

@@ -45,9 +45,9 @@ class KronosClient(private val context: Context) {
         val item = JSONObject().put("speaker", speaker).put("text", text)
         arr.put(item)
 
-        // Keep last 20 turns per contact
+        // Keep last 40 turns per contact for deep style & context study
         val trimmed = JSONArray()
-        val start = maxOf(0, arr.length() - 20)
+        val start = maxOf(0, arr.length() - 40)
         for (i in start until arr.length()) {
             trimmed.put(arr.getJSONObject(i))
         }
@@ -62,11 +62,22 @@ class KronosClient(private val context: Context) {
             return ""
         }
         if (arr.length() == 0) return ""
-        val sb = StringBuilder("[WHATSAPP CHAT HISTORY WITH $contact]:\n")
+        val mySamples = mutableListOf<String>()
+        val chatLines = StringBuilder("[RECENT WHATSAPP CHAT WITH $contact]:\n")
         for (i in 0 until arr.length()) {
             val obj = arr.getJSONObject(i)
-            sb.append("- ").append(obj.optString("speaker")).append(": ").append(obj.optString("text")).append("\n")
+            val sp = obj.optString("speaker")
+            val txt = obj.optString("text")
+            if (sp == "Krushna" && txt.isNotBlank()) mySamples.add(txt)
+            chatLines.append("- ").append(sp).append(": ").append(txt).append("\n")
         }
+        val sb = StringBuilder()
+        if (mySamples.isNotEmpty()) {
+            sb.append("[KRUSHNA'S OWN PAST MESSAGES TO $contact (mimic this exact tone, slang & length)]:\n")
+            mySamples.takeLast(10).forEach { sb.append("  * \"$it\"\n") }
+            sb.append("\n")
+        }
+        sb.append(chatLines)
         return sb.toString()
     }
 
@@ -95,8 +106,10 @@ class KronosClient(private val context: Context) {
     ): List<String> = withContext(Dispatchers.IO) {
         val apiKey = geminiApiKey
         if (apiKey.isNotBlank()) {
-            val prompt = "Generate 3 short, natural WhatsApp reply options on behalf of Krushna to $sender. " +
-                "Option 1: Friendly/direct, Option 2: Casual Hinglish, Option 3: Busy/later. " +
+            val prompt = "You ARE Krushna texting directly on WhatsApp (NOT an AI assistant). " +
+                "Study Krushna's past messages to $sender below and mimic his exact tone, slang, length, and casing. " +
+                "NEVER mention AI, KRONOS, or 'Krushna is away'.\n" +
+                "Generate 3 short, natural first-person WhatsApp reply options Krushna himself would type to $sender. " +
                 "Return ONLY a JSON array of 3 strings.\n$historyContext\nLatest message: $message"
             val payload = JSONObject()
                 .put("contents", JSONArray().put(JSONObject().put("role", "user").put("parts", JSONArray().put(JSONObject().put("text", prompt)))))
@@ -178,9 +191,10 @@ class KronosClient(private val context: Context) {
         }
 
         val systemPrompt = if (channel == "whatsapp") {
-            "You are KRONOS replying on WhatsApp on behalf of Krushna while he is away. " +
-                "Use the previous WhatsApp chat history if provided. Do NOT call the contact 'sir'. " +
-                "Reply naturally in 1-2 concise sentences matching English or Hinglish.\n$extraContext"
+            "You ARE Krushna texting directly on WhatsApp from your own phone. " +
+                "It must feel 100% like Krushna himself typed this — NEVER say you are an AI, bot, KRONOS, or refer to Krushna in third person. " +
+                "Study Krushna's past messages to this person below and match his exact slang, language (Hinglish/English), casing, and short length (1 line, 3-15 words). " +
+                "Never call the contact 'sir'.\n$extraContext"
         } else {
             "You are KRONOS, Krushna's J.A.R.V.I.S.-style AI assistant running inside the KRONOS Android Mobile App on his phone. " +
                 "You can open YouTube/Chrome/WhatsApp/Gmail or any installed app on his phone, open pre-filled WhatsApp chats, " +

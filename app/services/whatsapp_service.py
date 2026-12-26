@@ -49,7 +49,7 @@ def _save_chat_history(history: Dict[str, list]) -> None:
 
 
 def append_contact_history(contact: str, turns: list) -> list:
-    """Merge live chat turns with per-contact persistent WhatsApp history (last 40 turns)."""
+    """Merge live chat turns with per-contact persistent WhatsApp history (last 80 turns)."""
     key = (contact or "unknown").strip().lower()
     all_hist = _load_chat_history()
     existing = all_hist.get(key, [])
@@ -59,17 +59,32 @@ def append_contact_history(contact: str, turns: list) -> list:
         if sig not in seen and (t.get("text") or "").strip():
             existing.append(t)
             seen.add(sig)
-    all_hist[key] = existing[-40:]
+    all_hist[key] = existing[-80:]
     _save_chat_history(all_hist)
     return all_hist[key]
 
 
 def format_whatsapp_history(contact: str, turns: list) -> str:
-    """Format chronological chat history with a contact for LLM context injection."""
+    """Format chronological chat history + Krushna's personal style samples with this contact."""
     if not turns:
         return ""
-    lines = [f"[WHATSAPP CHAT HISTORY WITH {contact} (oldest -> newest)]:"]
-    for t in turns[-18:]:
+
+    my_msgs = [t["text"] for t in turns if t.get("speaker") == "Krushna" and (t.get("text") or "").strip()]
+    lines = []
+
+    if my_msgs:
+        sample_msgs = my_msgs[-12:]
+        avg_words = round(sum(len(m.split()) for m in sample_msgs) / max(1, len(sample_msgs)), 1)
+        lowercase_ratio = sum(1 for m in sample_msgs if m and m[0].islower()) / len(sample_msgs)
+        casing_note = "mostly lowercase, no formal punctuation" if lowercase_ratio >= 0.5 else "normal sentence casing"
+        lines.append(f"[HOW KRUSHNA TEXTS WITH {contact}]:")
+        lines.append(f"- Typical length: ~{avg_words} words per message, {casing_note}.")
+        lines.append("- Krushna's actual past messages to this person (mimic this exact tone, slang, & rhythm):")
+        for m in sample_msgs:
+            lines.append(f"  * \"{m}\"")
+
+    lines.append(f"\n[RECENT WHATSAPP CHAT WITH {contact} (oldest -> newest)]:")
+    for t in turns[-24:]:
         lines.append(f"- {t['speaker']}: {t['text']}")
     return "\n".join(lines)
 
@@ -442,7 +457,7 @@ class WhatsAppWebManager:
                     logger.info(f"[WhatsAppWeb] Skipping group chat '{sender_name}' (DM-only auto-reply).")
                     continue
 
-                turns = self._read_active_chat_history_sync(sender_name, limit=15)
+                turns = self._read_active_chat_history_sync(sender_name, limit=40)
                 # Critical dedup guard: if the latest message in the chat is already from Krushna, do NOT reply again
                 if not turns or turns[-1]["speaker"] == "Krushna":
                     continue
@@ -538,10 +553,10 @@ class WhatsAppWebManager:
         gemini_key = (getattr(settings, "GEMINI_API_KEY", "") or os.getenv("GEMINI_API_KEY", "")).strip()
         if gemini_key:
             prompt = (
-                f"Generate 3 short, natural WhatsApp reply options on behalf of Krushna to {sender_name}.\n"
-                f"Option 1: Friendly / direct\n"
-                f"Option 2: Casual Hinglish\n"
-                f"Option 3: Polite 'busy, will get back shortly'\n"
+                f"You ARE {sender_name}'s friend/contact Krushna replying directly on WhatsApp (NOT an AI assistant). "
+                f"Study Krushna's exact past messages to {sender_name} below and mimic his exact tone, slang, length, and casing. "
+                f"NEVER mention AI, KRONOS, or 'Krushna is away'.\n"
+                f"Generate 3 short, natural first-person WhatsApp reply options Krushna himself would type to {sender_name}.\n"
                 f"Return ONLY a JSON array of 3 strings.\n\n"
                 f"{history_context}\nLatest message from {sender_name}: {last_text}"
             )

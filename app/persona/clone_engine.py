@@ -49,12 +49,25 @@ class CloneEngine:
         """
         Generate a reply matching the user's tone.
         """
-        system_prompt = self.profile.to_system_prompt_directive()
-        if channel in ("voice", "chat"):
-            from app.api.routes.connections_routes import build_language_directive
-            lang_dir = build_language_directive(language)
-            if lang_dir:
-                system_prompt += f"\n{lang_dir}"
+        if channel == "whatsapp":
+            # Pure 1st-person human clone prompt — never sound like an AI agent or J.A.R.V.I.S.
+            system_prompt = (
+                f"You ARE {self.profile.user_name} replying directly on WhatsApp from your own phone. "
+                f"It must feel 100% like {self.profile.user_name} himself typed this message — NOT an AI, bot, or assistant.\n"
+                f"STRICT RULES:\n"
+                f"1. NEVER say you are KRONOS, AI, assistant, or refer to {self.profile.user_name} in the third person (NEVER say '{self.profile.user_name} is busy/away').\n"
+                f"2. Study [HOW KRUSHNA TEXTS WITH ...] and [RECENT WHATSAPP CHAT] in Live Context carefully. "
+                f"Match the exact language (Hinglish/English/Hindi), slang, casing (e.g. lowercase), punctuation, and short message length.\n"
+                f"3. Keep it natural, human, and concise (usually 1 short line, 3-15 words, unless they asked a detailed question).\n"
+                f"4. Never address the contact as 'sir'.\n"
+            )
+        else:
+            system_prompt = self.profile.to_system_prompt_directive()
+            if channel in ("voice", "chat"):
+                from app.api.routes.connections_routes import build_language_directive
+                lang_dir = build_language_directive(language)
+                if lang_dir:
+                    system_prompt += f"\n{lang_dir}"
 
         # Add channel-specific context
         if channel == "call":
@@ -68,15 +81,6 @@ class CloneEngine:
             system_prompt += (
                 f"\n[ROBOT ASSISTANT SCENARIO]: You are speaking aloud through the Mini Robot Assistant's speaker. "
                 f"Speak naturally, cheerfully, and concisely.\n"
-            )
-        elif channel == "whatsapp":
-            system_prompt += (
-                f"\n[WHATSAPP AUTO-REPLY SCENARIO]: You are replying on WhatsApp on behalf of {self.profile.user_name} "
-                f"because he is currently away from his laptop/phone. "
-                f"Read the full previous WhatsApp conversation history provided in Live Context carefully so your reply "
-                f"continues the exact topic and tone naturally. Do NOT address the external contact as 'sir'; "
-                f"be polite, concise, natural (1-3 sentences, matching whether the contact uses English or Hinglish), "
-                f"and if something needs {self.profile.user_name}'s personal approval, say he will get back shortly.\n"
             )
 
         # Immediate Stop / Silence Interceptor — comply instantly without arguing or explaining
