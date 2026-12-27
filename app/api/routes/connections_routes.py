@@ -204,10 +204,15 @@ async def get_connections_status():
         if k not in job_platforms:
             job_platforms[k] = dict(v)
 
+    from app.services.social_session_service import has_saved_session
     social_platforms = _load_json(SOCIAL_PLATFORMS_PATH, DEFAULT_SOCIAL_PLATFORMS)
     for k, v in DEFAULT_SOCIAL_PLATFORMS.items():
         if k not in social_platforms:
             social_platforms[k] = dict(v)
+        saved = has_saved_session(k)
+        social_platforms[k]["session_saved"] = saved
+        if saved:
+            social_platforms[k]["connected"] = True
 
     github_token = (os.getenv("GITHUB_TOKEN") or getattr(settings, "GITHUB_TOKEN", "") or "").strip()
     github_user = (os.getenv("GITHUB_USERNAME") or "").strip()
@@ -303,9 +308,12 @@ async def connect_platform(req: PlatformConnectRequest):
         return {"status": "disconnected", "platform": "github"}
 
     if p in DEFAULT_SOCIAL_PLATFORMS:
+        from app.services.social_session_service import clear_social_session
+        clear_social_session(p)
         social_cfg = _load_json(SOCIAL_PLATFORMS_PATH, DEFAULT_SOCIAL_PLATFORMS)
         if p in social_cfg:
             social_cfg[p]["connected"] = False
+            social_cfg[p]["session_saved"] = False
             _save_json(SOCIAL_PLATFORMS_PATH, social_cfg)
         return {"status": "disconnected", "platform": p}
 
@@ -320,6 +328,24 @@ async def connect_platform(req: PlatformConnectRequest):
         return {"status": "ok", "platform": p, "data": entry, "message": f"{entry['name']} updated."}
 
     raise HTTPException(status_code=400, detail=f"Unsupported platform '{req.platform}'.")
+
+
+@router.get("/connections/social/login/{platform}")
+async def login_social_platform(platform: str):
+    """Open a persistent Playwright browser window so the user can log in to X, Reddit, Instagram, or Facebook."""
+    p = platform.strip().lower()
+    if p not in DEFAULT_SOCIAL_PLATFORMS:
+        raise HTTPException(status_code=400, detail=f"Unsupported social platform '{platform}'.")
+
+    from app.services.social_session_service import open_social_login
+    res = open_social_login(p)
+
+    social_cfg = _load_json(SOCIAL_PLATFORMS_PATH, DEFAULT_SOCIAL_PLATFORMS)
+    entry = dict(social_cfg.get(p, DEFAULT_SOCIAL_PLATFORMS[p]))
+    entry["connected"] = True
+    social_cfg[p] = entry
+    _save_json(SOCIAL_PLATFORMS_PATH, social_cfg)
+    return res
 
 
 @router.post("/connections/disconnect/{platform}")
@@ -345,9 +371,12 @@ async def disconnect_platform(platform: str):
         return {"status": "disconnected", "platform": "github"}
 
     if p in DEFAULT_SOCIAL_PLATFORMS:
+        from app.services.social_session_service import clear_social_session
+        clear_social_session(p)
         social_cfg = _load_json(SOCIAL_PLATFORMS_PATH, DEFAULT_SOCIAL_PLATFORMS)
         if p in social_cfg:
             social_cfg[p]["connected"] = False
+            social_cfg[p]["session_saved"] = False
             _save_json(SOCIAL_PLATFORMS_PATH, social_cfg)
         return {"status": "disconnected", "platform": p}
 

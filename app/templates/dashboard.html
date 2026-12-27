@@ -2792,8 +2792,9 @@
                             <input class="conn-input" id="sp-handle-${key}" value="${(sp.handle || '').replace(/"/g, '&quot;')}" placeholder="@username">
                             <label class="conn-field-label">Profile URL</label>
                             <input class="conn-input" id="sp-url-${key}" value="${(sp.profile_url || '').replace(/"/g, '&quot;')}" placeholder="https://...">
-                            <div class="btn-row" style="margin-top: 12px; gap: 8px;">
-                                <button class="btn btn-secondary" onclick="saveSocialPlatform('${key}')">🔗 Save & Connect</button>
+                            <div class="btn-row" style="margin-top: 12px; gap: 8px; flex-wrap: wrap;">
+                                <button class="btn btn-secondary" onclick="loginSocialPlatform('${key}')">🌐 Open &amp; Login</button>
+                                <button class="btn btn-secondary" onclick="saveSocialPlatform('${key}')">🔗 Save Handle</button>
                                 <button class="btn btn-secondary" onclick="disconnectPlatform('${key}')">Disconnect</button>
                             </div>
                             <div id="sp-msg-${key}" style="font-size: 0.75rem; color: var(--cyan-neon); margin-top: 6px;"></div>
@@ -2913,6 +2914,19 @@
             const data = await res.json();
             msg.innerText = data.message || data.detail || 'Updated.';
             loadConnections();
+        }
+
+        async function loginSocialPlatform(key) {
+            const msg = document.getElementById(`sp-msg-${key}`);
+            if (msg) msg.innerText = '⏳ Opening browser login window...';
+            try {
+                const res = await authFetch(`/api/connections/social/login/${key}`);
+                const data = await res.json();
+                if (msg) msg.innerText = data.message || data.detail || 'Window opened.';
+                loadConnections();
+            } catch (e) {
+                if (msg) msg.innerText = '❌ Failed to open login window.';
+            }
         }
 
         async function saveSocialPlatform(key) {
