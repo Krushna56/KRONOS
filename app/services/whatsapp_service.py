@@ -25,6 +25,7 @@ from app.core.logger import logger
 
 CONTACTS_PATH = Path(__file__).resolve().parents[2] / "data" / "whatsapp_contacts.json"
 HISTORY_PATH = Path(__file__).resolve().parents[2] / "data" / "whatsapp_history.json"
+LOGS_PATH = Path(__file__).resolve().parents[2] / "data" / "whatsapp_logs.json"
 SESSION_DIR = Path(__file__).resolve().parents[2] / "data" / "whatsapp_session"
 
 WHATSAPP_KEYWORDS = ("whatsapp", "whats app", "watsapp", "wp")
@@ -179,6 +180,84 @@ class WhatsAppWebManager:
         self._replied_keys: Set[str] = set()
         self._contact_cooldowns: Dict[str, float] = {}
         self.pending_approvals: List[Dict] = []
+        self.auto_replied_logs: List[Dict] = []
+        self.unread_logs: List[Dict] = []
+        self._load_logs()
+
+    def _load_logs(self) -> None:
+        if not LOGS_PATH.exists():
+            return
+        try:
+            data = json.loads(LOGS_PATH.read_text(encoding="utf-8"))
+            self.auto_replied_logs = data.get("auto_replied", [])[-50:]
+            self.unread_logs = data.get("unread", [])[-50:]
+        except Exception:
+            pass
+
+    def _save_logs(self) -> None:
+        try:
+            LOGS_PATH.parent.mkdir(parents=True, exist_ok=True)
+            LOGS_PATH.write_text(
+                json.dumps(
+                    {
+                        "auto_replied": self.auto_replied_logs[-50:],
+                        "unread": self.unread_logs[-50:],
+                    },
+                    ensure_ascii=False,
+                    indent=2,
+                ),
+                encoding="utf-8",
+            )
+        except Exception:
+            pass
+
+    def record_auto_replied(self, sender: str, incoming_text: str, reply: str, mode: str = "auto") -> None:
+        self.auto_replied_logs.insert(0, {
+            "sender": sender,
+            "incoming_text": incoming_text,
+            "reply": reply,
+            "mode": mode,
+            "timestamp": time.time(),
+        })
+        self.auto_replied_logs = self.auto_replied_logs[:50]
+        # Remove matching unread log if now replied
+        self.unread_logs = [
+            u for u in self.unread_logs
+            if not (u.get("sender") == sender and u.get("incoming_text") == incoming_text)
+        ]
+        self._save_logs()
+
+    def record_unread(self, sender: str, incoming_text: str, reason: str = "Pending / Unread") -> None:
+        exists = any(
+            u.get("sender") == sender and u.get("incoming_text") == incoming_text
+            for u in self.unread_logs
+        )
+        if not exists:
+            self.unread_logs.insert(0, {
+                "sender": sender,
+                "incoming_text": incoming_text,
+                "reason": reason,
+                "timestamp": time.time(),
+            })
+            self.unread_logs = self.unread_logs[:50]
+            self._save_logs()
+
+    def get_sectioned_logs(self) -> Dict[str, List[Dict]]:
+        unread_combined = list(self.unread_logs)
+        seen = {(u.get("sender"), u.get("incoming_text")) for u in unread_combined}
+        for p in self.pending_approvals:
+            sig = (p.get("sender"), p.get("incoming_text"))
+            if sig not in seen:
+                unread_combined.insert(0, {
+                    "sender": p.get("sender", "Unknown"),
+                    "incoming_text": p.get("incoming_text", ""),
+                    "reason": "Waiting for your approval",
+                    "timestamp": p.get("created_at", time.time()),
+                })
+        return {
+            "auto_replied": self.auto_replied_logs[:30],
+            "unread": unread_combined[:30],
+        }
 
     def _run_sync(self, fn, *args):
         loop = asyncio.get_running_loop()
@@ -604,10 +683,14 @@ class WhatsAppWebManager:
         if not sent:
             raise RuntimeError(f"Could not open chat with '{item['sender']}' to send reply.")
         self.pending_approvals = [p for p in self.pending_approvals if p["id"] != approval_id]
+        self.record_auto_replied(item["sender"], item.get("incoming_text", ""), reply_text.strip(), mode="approved")
         return {"status": "sent", "to": item["sender"], "reply": reply_text.strip()}
 
     def dismiss_pending_reply(self, approval_id: str) -> Dict[str, str]:
+        item = next((p for p in self.pending_approvals if p["id"] == approval_id), None)
         self.pending_approvals = [p for p in self.pending_approvals if p["id"] != approval_id]
+        if item:
+            self.record_unread(item["sender"], item.get("incoming_text", ""), reason="Dismissed (Unread)")
         return {"status": "dismissed", "id": approval_id}
 
     async def _auto_reply_loop(self) -> None:
@@ -644,6 +727,7 @@ class WhatsAppWebManager:
                                 "suggestions": suggestions,
                                 "created_at": time.time(),
                             })
+                            self.record_unread(sender_name, last_text, reason="User present — awaiting approval")
                             logger.info(
                                 f"[WhatsAppWeb] User present at laptop — queued permission popup for {sender_name}."
                             )
@@ -656,6 +740,7 @@ class WhatsAppWebManager:
                             )
                             sent = await self._run_sync(self._send_in_active_chat_sync, sender_name, reply)
                             if sent:
+                                self.record_auto_replied(sender_name, last_text, reply, mode="auto")
                                 logger.info(
                                     f"[WhatsAppWeb] User away — auto-replied once to {sender_name}: {reply[:60]}"
                                 )
@@ -665,6 +750,8 @@ class WhatsAppWebManager:
                                     message=f"Msg: {last_text[:90]}\nReply: {reply[:140]}",
                                     tags="speech_balloon",
                                 )
+                            else:
+                                self.record_unread(sender_name, last_text, reason="Auto-reply send failed")
             except asyncio.CancelledError:
                 break
             except Exception as e:

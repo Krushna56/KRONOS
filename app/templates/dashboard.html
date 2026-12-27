@@ -1222,38 +1222,8 @@
 
     <!-- Connections View -->
     <section id="view-connections" class="view-panel">
-        <div class="section-heading">🔌 Platform Connections &amp; Omnichannel Feed</div>
-        <div class="section-sub">Monitor your Omnichannel Feed and connect GitHub, Gmail, LinkedIn, WhatsApp, Discord, Google Calendar, Social Platforms, and Job Portals.</div>
-
-        <!-- Omnichannel Feed (moved from Mission Control) -->
-        <div class="card" style="margin-bottom: 24px;">
-            <div class="card-header">
-                <div class="card-title">📬 Omnichannel Feed</div>
-                <div class="card-badge">LIVE SYNC</div>
-            </div>
-            <div class="channel-list">
-                <div class="channel-item">
-                    <div class="channel-info">
-                        <div class="channel-icon" style="background: rgba(88, 101, 242, 0.2); color: #5865F2;">💬</div>
-                        <div>
-                            <div class="channel-name">Discord (@dev-server)</div>
-                            <div style="font-size: 0.72rem; color: var(--text-muted);">"Bhai PR merge kar diya?"</div>
-                        </div>
-                    </div>
-                    <div class="channel-time">2m ago</div>
-                </div>
-                <div class="channel-item">
-                    <div class="channel-info">
-                        <div class="channel-icon" style="background: rgba(234, 67, 53, 0.2); color: #EA4335;">✉️</div>
-                        <div>
-                            <div class="channel-name">Gmail (Recruiter Inquiry)</div>
-                            <div style="font-size: 0.72rem; color: var(--text-muted);">"Regarding the technical interview..."</div>
-                        </div>
-                    </div>
-                    <div class="channel-time">1h ago</div>
-                </div>
-            </div>
-        </div>
+        <div class="section-heading">🔌 Platform Connections</div>
+        <div class="section-sub">Connect GitHub, Gmail, LinkedIn, WhatsApp, Discord, Google Calendar, Social Platforms, and Job Portals directly to KRONOS.</div>
 
         <div class="connections-grid">
             <!-- WhatsApp -->
@@ -1268,8 +1238,23 @@
                 <div class="btn-row" style="gap: 8px; flex-wrap: wrap;">
                     <button class="btn btn-secondary" onclick="waLogin()">📱 Open QR Login</button>
                     <button class="btn btn-secondary" id="btn-wa-autoreply" onclick="waToggleAutoReply()">🤖 Enable Auto-Reply</button>
+                    <button class="btn btn-secondary" onclick="loadWhatsAppLogs()">🔄 Refresh Logs</button>
                 </div>
                 <div id="conn-wa-msg" style="font-size: 0.76rem; color: var(--cyan-neon); margin-top: 8px;"></div>
+
+                <!-- Section-wise WhatsApp Logs -->
+                <div style="margin-top: 14px; border-top: 1px solid rgba(255,255,255,0.08); padding-top: 10px;">
+                    <div style="display: flex; gap: 6px; margin-bottom: 8px;">
+                        <button class="msg-action-btn primary" id="tab-wa-replied" onclick="switchWaLogTab('replied')">✅ Auto-Replied (<span id="wa-replied-count">0</span>)</button>
+                        <button class="msg-action-btn" id="tab-wa-unread" onclick="switchWaLogTab('unread')">📩 Unread / Pending (<span id="wa-unread-count">0</span>)</button>
+                    </div>
+                    <div id="wa-logs-replied" style="max-height: 170px; overflow-y: auto; display: flex; flex-direction: column; gap: 6px; font-size: 0.76rem;">
+                        <div style="color: var(--text-muted);">No auto-replies logged yet.</div>
+                    </div>
+                    <div id="wa-logs-unread" style="max-height: 170px; overflow-y: auto; display: none; flex-direction: column; gap: 6px; font-size: 0.76rem;">
+                        <div style="color: var(--text-muted);">No unread / pending messages.</div>
+                    </div>
+                </div>
             </div>
 
             <!-- Email (Gmail + SMTP) -->
@@ -2831,6 +2816,74 @@
                 });
 
                 document.getElementById('nav-conn-count').innerText = String(count);
+                loadWhatsAppLogs();
+            } catch (e) {}
+        }
+
+        function switchWaLogTab(tab) {
+            const repBox = document.getElementById('wa-logs-replied');
+            const unrBox = document.getElementById('wa-logs-unread');
+            const repBtn = document.getElementById('tab-wa-replied');
+            const unrBtn = document.getElementById('tab-wa-unread');
+            if (!repBox || !unrBox) return;
+            const showRep = tab === 'replied';
+            repBox.style.display = showRep ? 'flex' : 'none';
+            unrBox.style.display = showRep ? 'none' : 'flex';
+            repBtn.classList.toggle('primary', showRep);
+            unrBtn.classList.toggle('primary', !showRep);
+        }
+
+        async function loadWhatsAppLogs() {
+            try {
+                const res = await authFetch('/api/whatsapp/logs');
+                const data = await res.json();
+                const replied = data.auto_replied || [];
+                const unread = data.unread || [];
+
+                const repCount = document.getElementById('wa-replied-count');
+                const unrCount = document.getElementById('wa-unread-count');
+                if (repCount) repCount.innerText = String(replied.length);
+                if (unrCount) unrCount.innerText = String(unread.length);
+
+                const repBox = document.getElementById('wa-logs-replied');
+                if (repBox) {
+                    if (!replied.length) {
+                        repBox.innerHTML = '<div style="color: var(--text-muted);">No auto-replies logged yet.</div>';
+                    } else {
+                        repBox.innerHTML = '';
+                        replied.forEach(item => {
+                            const div = document.createElement('div');
+                            div.style.cssText = 'background:rgba(0,255,136,0.06);border:1px solid rgba(0,255,136,0.2);border-radius:8px;padding:7px 9px;';
+                            const ts = new Date((item.timestamp || Date.now()/1000) * 1000).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+                            div.innerHTML = `<div style="display:flex;justify-content:space-between;color:#00ff88;font-weight:600;margin-bottom:2px;"><span></span><span style="color:var(--text-muted);font-weight:400;">${ts}</span></div><div style="color:#cbd5e1;"></div><div style="color:#00f0ff;margin-top:2px;"></div>`;
+                            const divs = div.querySelectorAll('div');
+                            divs[0].querySelector('span').textContent = `👤 ${item.sender || 'Contact'} (${item.mode || 'auto'})`;
+                            divs[1].textContent = `In: ${item.incoming_text || ''}`;
+                            divs[2].textContent = `Replied: ${item.reply || ''}`;
+                            repBox.appendChild(div);
+                        });
+                    }
+                }
+
+                const unrBox = document.getElementById('wa-logs-unread');
+                if (unrBox) {
+                    if (!unread.length) {
+                        unrBox.innerHTML = '<div style="color: var(--text-muted);">No unread / pending messages.</div>';
+                    } else {
+                        unrBox.innerHTML = '';
+                        unread.forEach(item => {
+                            const div = document.createElement('div');
+                            div.style.cssText = 'background:rgba(255,170,0,0.06);border:1px solid rgba(255,170,0,0.25);border-radius:8px;padding:7px 9px;';
+                            const ts = new Date((item.timestamp || Date.now()/1000) * 1000).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+                            div.innerHTML = `<div style="display:flex;justify-content:space-between;color:#ffaa00;font-weight:600;margin-bottom:2px;"><span></span><span style="color:var(--text-muted);font-weight:400;">${ts}</span></div><div style="color:#e2e8f0;"></div><div style="color:var(--text-muted);font-size:0.7rem;margin-top:2px;"></div>`;
+                            const divs = div.querySelectorAll('div');
+                            divs[0].querySelector('span').textContent = `📩 ${item.sender || 'Contact'}`;
+                            divs[1].textContent = `Msg: ${item.incoming_text || ''}`;
+                            divs[2].textContent = `Status: ${item.reason || 'Unread'}`;
+                            unrBox.appendChild(div);
+                        });
+                    }
+                }
             } catch (e) {}
         }
 

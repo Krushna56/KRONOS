@@ -96,6 +96,12 @@ async def api_pending_approvals():
     return {"approvals": whatsapp_manager.pending_approvals}
 
 
+@router.get("/logs")
+async def api_whatsapp_logs():
+    """Return section-wise WhatsApp logs: auto_replied vs unread."""
+    return whatsapp_manager.get_sectioned_logs()
+
+
 @router.post("/pending-approvals/approve")
 async def api_approve_pending(req: WhatsAppApproveRequest):
     """Send user-approved reply for a pending WhatsApp message."""
