@@ -37,14 +37,24 @@ async def get_optional_current_user(
     token: str | None = Depends(oauth2_scheme_optional),
     db: AsyncSession = Depends(get_db),
 ) -> User | None:
-    """Resolve authenticated user when Bearer token is present, otherwise return None."""
-    if not token:
-        return None
-    username = decode_access_token(token)
-    if username is None:
-        return None
-    try:
-        result = await db.execute(select(User).where(User.username == username))
-        return result.scalars().first()
-    except Exception:
-        return None
+    """Resolve authenticated user from Bearer token, or explicitly configured owner identity if unset."""
+    if token:
+        username = decode_access_token(token)
+        if username is None:
+            return None
+        try:
+            result = await db.execute(select(User).where(User.username == username))
+            return result.scalars().first()
+        except Exception:
+            return None
+
+    # Optional explicit single-owner configuration (never hardcoded, never bypasses protected /api/memory routes)
+    import os
+    owner_id_raw = (os.getenv("KRONOS_OWNER_USER_ID") or "").strip()
+    if owner_id_raw.isdigit():
+        try:
+            result = await db.execute(select(User).where(User.id == int(owner_id_raw)))
+            return result.scalars().first()
+        except Exception:
+            return None
+    return None

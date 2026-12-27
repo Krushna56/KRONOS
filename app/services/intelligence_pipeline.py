@@ -94,6 +94,26 @@ def _load_local_memories(user_id: Optional[int]) -> List[Dict[str, str]]:
         return []
 
 
+def _delete_local_memory(user_id: Optional[int], key: str) -> bool:
+    """Remove a deleted memory key from the user's local JSON backup so it can never resurrect."""
+    if user_id is None or not key:
+        return False
+    try:
+        path = _user_backup_path(user_id)
+        if not path.exists():
+            return False
+        items = _load_local_memories(user_id)
+        norm_key = key.strip().lower()
+        filtered = [item for item in items if (item.get("key") or "").strip().lower() != norm_key]
+        if len(filtered) == len(items):
+            return False
+        path.write_text(json.dumps(filtered, ensure_ascii=False, indent=2), encoding="utf-8")
+        return True
+    except Exception as exc:
+        logger.warning(f"[IntelligencePipeline] Local memory delete failed: {exc}")
+        return False
+
+
 def _save_local_memory(user_id: Optional[int], key: str, value: str, category: str) -> bool:
     """Best-effort backup to user-isolated local JSON (disabled for unauthenticated users)."""
     if user_id is None:
@@ -251,8 +271,8 @@ class MemoryRetrievalEngine:
         except Exception as exc:
             logger.debug(f"[MemoryRetrievalEngine] pgvector unavailable/skipped: {exc}")
 
-        # 3. User-isolated local backup (only used if pgvector failed or returned empty)
-        if not pg_ok or not candidates:
+        # 3. User-isolated local backup (ONLY used when pgvector is unreachable/failed — never resurrect deleted PG rows)
+        if not pg_ok:
             for item in _load_local_memories(user_id):
                 k = item.get("key", "")
                 v = item.get("value", "")

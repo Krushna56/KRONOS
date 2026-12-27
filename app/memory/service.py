@@ -73,6 +73,11 @@ async def save_memory(
     await db.commit()
     await db.refresh(entry)
     await _invalidate_user_cache(user_id)
+    try:
+        from app.services.intelligence_pipeline import _save_local_memory
+        _save_local_memory(user_id, entry.key, entry.value, entry.category or "general")
+    except Exception:
+        pass
     return entry
 
 
@@ -103,6 +108,7 @@ async def update_memory(
     if entry is None:
         return None
 
+    old_key = entry.key
     changed_text = False
     if key is not None:
         k = key.strip()
@@ -129,6 +135,13 @@ async def update_memory(
     await db.commit()
     await db.refresh(entry)
     await _invalidate_user_cache(user_id)
+    try:
+        from app.services.intelligence_pipeline import _delete_local_memory, _save_local_memory
+        if old_key != entry.key:
+            _delete_local_memory(user_id, old_key)
+        _save_local_memory(user_id, entry.key, entry.value, entry.category or "general")
+    except Exception:
+        pass
     return entry
 
 
@@ -167,9 +180,15 @@ async def delete_memory(
     if entry is None:
         return False
 
+    deleted_key = entry.key
     await db.delete(entry)
     await db.commit()
     await _invalidate_user_cache(user_id)
+    try:
+        from app.services.intelligence_pipeline import _delete_local_memory
+        _delete_local_memory(user_id, deleted_key)
+    except Exception:
+        pass
     return True
 
 

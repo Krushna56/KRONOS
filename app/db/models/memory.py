@@ -1,7 +1,7 @@
 from datetime import datetime, timezone
 
 from pgvector.sqlalchemy import Vector
-from sqlalchemy import Column, DateTime, ForeignKey, Index, Integer, String, Text
+from sqlalchemy import Column, DateTime, ForeignKey, Index, Integer, String, Text, UniqueConstraint
 from app.db.base import Base
 
 
@@ -9,7 +9,10 @@ class MemoryEntry(Base):
     """A durable, user-owned fact that can be retrieved semantically."""
 
     __tablename__ = "memory_entries"
-    __table_args__ = (Index("ix_memory_entries_user_id", "user_id"),)
+    __table_args__ = (
+        Index("ix_memory_entries_user_id", "user_id"),
+        UniqueConstraint("user_id", "key", name="uq_memory_entries_user_key"),
+    )
 
     id = Column(Integer, primary_key=True, index=True)
     key = Column(String(160), nullable=False, index=True)

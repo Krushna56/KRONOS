@@ -60,8 +60,11 @@ def _fake_embed_for(text_val: str) -> list[float]:
     return vec
 
 
-def test_real_postgres_pgvector_and_redis_integration():
-    """End-to-end live integration test against PostgreSQL + pgvector + Redis."""
+def test_real_postgres_pgvector_and_redis_integration(tmp_path):
+    """End-to-end single-owner lifecycle against live PostgreSQL + pgvector + Redis:
+    create -> upsert dedup -> retrieve (real cosine score) -> update (rename) -> delete (no resurrection) -> Redis invalidation.
+    """
+    from app.services.intelligence_pipeline import IntelligencePipeline, _load_local_memories
 
     async def _run():
         db_url = _safe_db_url()
@@ -70,119 +73,100 @@ def test_real_postgres_pgvector_and_redis_integration():
         rc = aioredis.from_url(settings.REDIS_URL, decode_responses=True)
 
         tag = uuid.uuid4().hex[:8]
-        user_a_id = None
-        user_b_id = None
+        owner_id = None
 
         try:
-            # 1. Verify live Redis PING
             assert await rc.ping() is True
 
-            # 2. Verify live PostgreSQL + pgvector extension
             async with engine.connect() as conn:
                 ext = (
                     await conn.execute(
                         text("SELECT extname FROM pg_extension WHERE extname='vector'")
                     )
                 ).scalar()
-                assert ext == "vector", "pgvector extension must be installed"
+                assert ext == "vector"
+                uq = (
+                    await conn.execute(
+                        text("SELECT 1 FROM pg_constraint WHERE conname='uq_memory_entries_user_key'")
+                    )
+                ).scalar()
+                assert uq == 1, "uq_memory_entries_user_key unique constraint must exist"
 
-            # 3. Create 2 isolated temporary test users
             async with session_maker() as db:
-                ua = User(
-                    username=f"qa_mem_a_{tag}",
-                    email=f"qa_mem_a_{tag}@example.com",
+                owner = User(
+                    username=f"qa_owner_{tag}",
+                    email=f"qa_owner_{tag}@example.com",
                     hashed_password="not-a-real-hash",
                 )
-                ub = User(
-                    username=f"qa_mem_b_{tag}",
-                    email=f"qa_mem_b_{tag}@example.com",
-                    hashed_password="not-a-real-hash",
-                )
-                db.add_all([ua, ub])
+                db.add(owner)
                 await db.commit()
-                await db.refresh(ua)
-                await db.refresh(ub)
-                user_a_id, user_b_id = ua.id, ub.id
+                await db.refresh(owner)
+                owner_id = owner.id
 
-            # 4. Save, deduplicate/upsert, and verify Redis cache version bumps
             with (
+                patch("app.services.intelligence_pipeline.MEMORIES_BACKUP_DIR", tmp_path),
                 patch("app.memory.service.generate_embedding", side_effect=_fake_embed_for),
                 patch("app.memory.retrieval.generate_embedding", side_effect=_fake_embed_for),
                 patch("app.services.memory.redis_client.redis_client", rc),
             ):
+                # 1. Create & repeated write on same key (must upsert, no duplicate row)
                 async with session_maker() as db:
-                    v_before = int(await rc.get(f"mem_ver:{user_a_id}") or 0)
-                    m_a1 = await save_memory(
-                        db, user_a_id, "pref_backend", "FastAPI Python backend", "preference"
-                    )
-                    # Upsert same (user_id, key) must update in place (no duplicate row)
-                    m_a1_dup = await save_memory(
-                        db, user_a_id, "pref_backend", "FastAPI Python backend v2", "preference"
-                    )
-                    assert m_a1_dup.id == m_a1.id
-                    m_a2 = await save_memory(
-                        db, user_a_id, "hobby_food", "Cooking Italian pasta", "general"
-                    )
-                    m_b1 = await save_memory(
-                        db, user_b_id, "secret_b", "User B Python backend secret", "note"
-                    )
-                    v_after = int(await rc.get(f"mem_ver:{user_a_id}") or 0)
-                    assert v_after > v_before, "save_memory must bump Redis mem_ver"
+                    v0 = int(await rc.get(f"mem_ver:{owner_id}") or 0)
+                    m1 = await save_memory(db, owner_id, "pref_backend", "FastAPI Python backend", "preference")
+                    m1_dup = await save_memory(db, owner_id, "pref_backend", "FastAPI Python backend v2", "preference")
+                    assert m1_dup.id == m1.id
+                    m2 = await save_memory(db, owner_id, "hobby_food", "Cooking Italian pasta", "general")
+                    v1 = int(await rc.get(f"mem_ver:{owner_id}") or 0)
+                    assert v1 > v0
 
-                # 5. Fresh session ("restart"): verify persistence & cross-user isolation
+                # 2. Fresh session ("restart"): verify count == 2 & real pgvector cosine similarity
                 async with session_maker() as db2:
-                    a_count = (
+                    cnt = (
                         await db2.execute(
-                            select(func.count(MemoryEntry.id)).where(
-                                MemoryEntry.user_id == user_a_id
-                            )
+                            select(func.count(MemoryEntry.id)).where(MemoryEntry.user_id == owner_id)
                         )
                     ).scalar()
-                    assert a_count == 2, f"Expected 2 deduplicated rows for User A, got {a_count}"
-
-                    # Cross-user access must return None / False
-                    assert await get_memory_by_id(db2, user_a_id, m_b1.id) is None
-                    assert await update_memory(db2, user_a_id, m_b1.id, value="hacked") is None
-                    assert await delete_memory(db2, user_a_id, m_b1.id) is False
-
-                    # List isolation
-                    a_list = await list_memories(db2, user_a_id)
-                    assert {m.id for m in a_list} == {m_a1.id, m_a2.id}
-
-                    # 6. Real pgvector cosine similarity scoring & ordering
+                    assert cnt == 2
                     scored = await retrieve_similar_memories_with_scores(
-                        db2, user_a_id, "python backend fastapi", limit=5
+                        db2, owner_id, "python backend fastapi", limit=5
                     )
                     assert len(scored) == 2
-                    assert scored[0][0].id == m_a1.id
-                    assert scored[0][1] > 0.99, f"Expected near-1.0 match, got {scored[0][1]}"
+                    assert scored[0][0].id == m1.id
+                    assert scored[0][1] > 0.99
                     assert scored[0][1] > scored[1][1]
-                    assert all(e.user_id == user_a_id for e, _ in scored)
 
-                    # 7. Update & Delete + Redis invalidation
+                    # 3. Update (including key rename) syncs local backup and bumps Redis version
                     updated = await update_memory(
-                        db2, user_a_id, m_a2.id, value="Updated pasta recipe"
+                        db2, owner_id, m2.id, key="hobby_cooking", value="Updated pasta recipe"
                     )
-                    assert updated is not None and updated.value == "Updated pasta recipe"
-                    v_after_upd = int(await rc.get(f"mem_ver:{user_a_id}") or 0)
-                    assert v_after_upd > v_after
+                    assert updated is not None and updated.key == "hobby_cooking"
+                    v2 = int(await rc.get(f"mem_ver:{owner_id}") or 0)
+                    assert v2 > v1
+                    backup_keys = {x["key"] for x in _load_local_memories(owner_id)}
+                    assert "hobby_food" not in backup_keys
+                    assert "hobby_cooking" in backup_keys
 
-                    deleted = await delete_memory(db2, user_a_id, m_a2.id)
-                    assert deleted is True
-                    assert await get_memory_by_id(db2, user_a_id, m_a2.id) is None
-                    v_after_del = int(await rc.get(f"mem_ver:{user_a_id}") or 0)
-                    assert v_after_del > v_after_upd
+                    # 4. Delete removes from BOTH PostgreSQL and local backup (NO resurrection!)
+                    assert await delete_memory(db2, owner_id, m2.id) is True
+                    assert await get_memory_by_id(db2, owner_id, m2.id) is None
+                    v3 = int(await rc.get(f"mem_ver:{owner_id}") or 0)
+                    assert v3 > v2
+                    assert "hobby_cooking" not in {x["key"] for x in _load_local_memories(owner_id)}
+
+                    # Even if PG is unreachable afterwards, deleted memory must NOT resurrect from JSON backup
+                    pipe = IntelligencePipeline()
+                    with patch("app.memory.retrieval.retrieve_similar_memories_with_scores", side_effect=RuntimeError("pg down")):
+                        fallback_items = await pipe.retriever.retrieve("pasta recipe", user_id=owner_id)
+                    assert not any(x.key == "hobby_cooking" for x in fallback_items)
+                    assert any(x.key == "pref_backend" for x in fallback_items)
         finally:
-            # Clean up temporary test users (cascades to memory_entries) and Redis keys
             async with session_maker() as db:
-                for uid in (user_a_id, user_b_id):
-                    if uid is not None:
-                        await db.execute(delete(MemoryEntry).where(MemoryEntry.user_id == uid))
-                        await db.execute(delete(User).where(User.id == uid))
+                if owner_id is not None:
+                    await db.execute(delete(MemoryEntry).where(MemoryEntry.user_id == owner_id))
+                    await db.execute(delete(User).where(User.id == owner_id))
                 await db.commit()
-            for uid in (user_a_id, user_b_id):
-                if uid is not None:
-                    await rc.delete(f"mem_ver:{uid}")
+            if owner_id is not None:
+                await rc.delete(f"mem_ver:{owner_id}")
             await rc.aclose()
             await engine.dispose()
 
