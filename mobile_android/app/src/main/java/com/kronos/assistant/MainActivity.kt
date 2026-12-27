@@ -3,9 +3,13 @@ package com.kronos.assistant
 import android.Manifest
 import android.app.AlertDialog
 import android.app.RemoteInput
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.graphics.Color
+import android.graphics.Typeface
 import android.net.Uri
 import android.os.Bundle
 import android.os.Environment
@@ -15,11 +19,13 @@ import android.provider.ContactsContract
 import android.provider.Settings
 import android.speech.RecognizerIntent
 import android.speech.tts.TextToSpeech
+import android.text.InputType
 import android.view.View
 import android.widget.AdapterView
 import android.widget.ArrayAdapter
 import android.widget.Button
 import android.widget.EditText
+import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.Spinner
 import android.widget.Switch
@@ -40,14 +46,16 @@ import okhttp3.Request
 import org.json.JSONObject
 import java.io.File
 import java.net.URLEncoder
+import java.text.SimpleDateFormat
 import java.util.Calendar
+import java.util.Date
 import java.util.Locale
 
 class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
 
     private lateinit var client: KronosClient
     private lateinit var drawerLayout: DrawerLayout
-    private lateinit var tvChatLog: TextView
+    private lateinit var chatMessagesContainer: LinearLayout
     private lateinit var tvOrbState: TextView
     private lateinit var scrollChat: ScrollView
     private lateinit var etPrompt: EditText
@@ -83,37 +91,109 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
         tts = TextToSpeech(this, this)
 
         drawerLayout = findViewById(R.id.drawerLayout)
-        tvChatLog = findViewById(R.id.tvChatLog)
+        chatMessagesContainer = findViewById(R.id.chatMessagesContainer)
         tvOrbState = findViewById(R.id.tvOrbState)
         scrollChat = findViewById(R.id.scrollChat)
         etPrompt = findViewById(R.id.etPrompt)
         orbCore = findViewById(R.id.orbCore)
 
         val viewMission = findViewById<View>(R.id.viewMissionControl)
+        val viewRobot = findViewById<View>(R.id.viewMiniRobot)
+        val viewTwilio = findViewById<View>(R.id.viewTwilio)
         val viewConnections = findViewById<View>(R.id.viewConnections)
         val viewSettings = findViewById<View>(R.id.viewSettings)
 
         val navMission = findViewById<Button>(R.id.navMission)
+        val navRobot = findViewById<Button>(R.id.navRobot)
+        val navTwilio = findViewById<Button>(R.id.navTwilio)
         val navConnections = findViewById<Button>(R.id.navConnections)
         val navSettings = findViewById<Button>(R.id.navSettings)
 
+        val tvRobotStatus = findViewById<TextView>(R.id.tvRobotStatus)
+        val tvTwilioStatus = findViewById<TextView>(R.id.tvTwilioStatus)
+
         fun switchView(target: String) {
             viewMission.visibility = if (target == "mission") View.VISIBLE else View.GONE
+            viewRobot.visibility = if (target == "robot") View.VISIBLE else View.GONE
+            viewTwilio.visibility = if (target == "twilio") View.VISIBLE else View.GONE
             viewConnections.visibility = if (target == "connections") View.VISIBLE else View.GONE
             viewSettings.visibility = if (target == "settings") View.VISIBLE else View.GONE
 
             navMission.setTextColor(Color.parseColor(if (target == "mission") "#00F0FF" else "#E2E8F0"))
+            navRobot.setTextColor(Color.parseColor(if (target == "robot") "#00F0FF" else "#E2E8F0"))
+            navTwilio.setTextColor(Color.parseColor(if (target == "twilio") "#00F0FF" else "#E2E8F0"))
             navConnections.setTextColor(Color.parseColor(if (target == "connections") "#00F0FF" else "#E2E8F0"))
             navSettings.setTextColor(Color.parseColor(if (target == "settings") "#00F0FF" else "#E2E8F0"))
             drawerLayout.closeDrawer(GravityCompat.START)
+
+            if (target == "robot") {
+                lifecycleScope.launch { tvRobotStatus.text = client.getRobotStatus() }
+            } else if (target == "twilio") {
+                lifecycleScope.launch { tvTwilioStatus.text = client.getTelephonyStatus() }
+            }
         }
 
         findViewById<Button>(R.id.btnMenu).setOnClickListener {
             drawerLayout.openDrawer(GravityCompat.START)
         }
         navMission.setOnClickListener { switchView("mission") }
+        navRobot.setOnClickListener { switchView("robot") }
+        navTwilio.setOnClickListener { switchView("twilio") }
         navConnections.setOnClickListener { switchView("connections") }
         navSettings.setOnClickListener { switchView("settings") }
+
+        // Mini Robot controls (in Menu Bar view)
+        findViewById<Button>(R.id.btnRefreshRobot).setOnClickListener {
+            lifecycleScope.launch { tvRobotStatus.text = client.getRobotStatus() }
+        }
+        val robotActionButtons = mapOf(
+            R.id.btnRobotNod to "nod",
+            R.id.btnRobotBlink to "blink",
+            R.id.btnRobotLeft to "look_left",
+            R.id.btnRobotRight to "look_right"
+        )
+        for ((btnId, actionName) in robotActionButtons) {
+            findViewById<Button>(btnId).setOnClickListener {
+                lifecycleScope.launch {
+                    val res = client.triggerRobotAction(actionName)
+                    Toast.makeText(this@MainActivity, res, Toast.LENGTH_SHORT).show()
+                }
+            }
+        }
+
+        // Twilio Call Agent controls (in Menu Bar view)
+        val etTwilioTo = findViewById<EditText>(R.id.etTwilioTo)
+        findViewById<Button>(R.id.btnTwilioTunnel).setOnClickListener {
+            tvTwilioStatus.text = "Activating tunnel..."
+            lifecycleScope.launch {
+                tvTwilioStatus.text = client.startTelephonyTunnel()
+            }
+        }
+        findViewById<Button>(R.id.btnTwilioCall).setOnClickListener {
+            val number = etTwilioTo.text.toString().trim()
+            if (!number.startsWith("+")) {
+                Toast.makeText(this, "Enter number with country code, e.g. +919876543210", Toast.LENGTH_SHORT).show()
+                return@setOnClickListener
+            }
+            lifecycleScope.launch {
+                val res = client.makeOutboundCall(number)
+                Toast.makeText(this@MainActivity, res, Toast.LENGTH_LONG).show()
+            }
+        }
+        findViewById<Button>(R.id.btnTwilioWebCall).setOnClickListener {
+            val base = client.serverUrl
+            if (base.isBlank()) {
+                Toast.makeText(this, "Set KRONOS Server URL in Connections first.", Toast.LENGTH_SHORT).show()
+            } else {
+                startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("$base/web-call")))
+            }
+        }
+
+        // Home Screen Chat History button & initial restore
+        findViewById<Button>(R.id.btnChatHistory).setOnClickListener {
+            showChatHistoryDialog()
+        }
+        restoreRecentChat()
 
         // Language Spinner (Auto / English / Hinglish / Hindi)
         val spinnerLang = findViewById<Spinner>(R.id.spinnerLanguage)
@@ -709,9 +789,311 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
         }
     }
 
-    private fun appendLog(who: String, text: String) {
-        val icon = if (who == "YOU") "👤 YOU" else "🤖 KRONOS CLONE"
-        tvChatLog.append("\n\n$icon:\n$text")
+    private fun restoreRecentChat() {
+        chatMessagesContainer.removeAllViews()
+        val arr = client.getChatHistoryArray()
+        if (arr.length() == 0) {
+            appendLog(
+                "KRONOS CLONE",
+                "Good day, sir. Systems are online and standing by. Tap the microphone or type a directive below.",
+                persist = false
+            )
+            return
+        }
+        val start = maxOf(0, arr.length() - 12)
+        for (i in start until arr.length()) {
+            val obj = arr.optJSONObject(i) ?: continue
+            appendLog(obj.optString("who", "KRONOS CLONE"), obj.optString("text", ""), persist = false)
+        }
+    }
+
+    private fun showChatHistoryDialog() {
+        val arr = client.getChatHistoryArray()
+        if (arr.length() == 0) {
+            Toast.makeText(this, "No saved chat history yet, sir.", Toast.LENGTH_SHORT).show()
+            return
+        }
+        val fmt = SimpleDateFormat("dd MMM, HH:mm", Locale.getDefault())
+        val sb = StringBuilder()
+        for (i in 0 until arr.length()) {
+            val obj = arr.optJSONObject(i) ?: continue
+            val who = if (obj.optString("who") == "YOU") "YOU" else "KRONOS"
+            val ts = fmt.format(Date(obj.optLong("ts", System.currentTimeMillis())))
+            val txt = obj.optString("text", "").replace("\n", " ").take(140)
+            sb.append("[$ts] $who: $txt\n\n")
+        }
+        val tv = TextView(this).apply {
+            text = sb.toString().trim()
+            setTextColor(Color.parseColor("#E2E8F0"))
+            textSize = 12f
+            setPadding(36, 24, 36, 24)
+        }
+        val scroll = ScrollView(this).apply { addView(tv) }
+        AlertDialog.Builder(this)
+            .setTitle("📜 Chat History (${arr.length()} messages)")
+            .setView(scroll)
+            .setPositiveButton("Load All") { _, _ ->
+                chatMessagesContainer.removeAllViews()
+                for (i in 0 until arr.length()) {
+                    val obj = arr.optJSONObject(i) ?: continue
+                    appendLog(obj.optString("who", "KRONOS CLONE"), obj.optString("text", ""), persist = false)
+                }
+            }
+            .setNeutralButton("Clear History") { _, _ ->
+                client.clearChatHistory()
+                restoreRecentChat()
+                Toast.makeText(this, "Chat history cleared, sir.", Toast.LENGTH_SHORT).show()
+            }
+            .setNegativeButton("Close", null)
+            .show()
+    }
+
+    private fun copyToClipboard(label: String, text: String) {
+        val cm = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+        cm.setPrimaryClip(ClipData.newPlainText(label, text))
+        Toast.makeText(this, "$label copied!", Toast.LENGTH_SHORT).show()
+    }
+
+    private fun looksLikeEmailDraft(text: String): Boolean {
+        val lower = text.lowercase()
+        val hasSubject = Regex("(?m)^\\s*subject\\s*:", RegexOption.IGNORE_CASE).containsMatchIn(text)
+        val hasSalutation = Regex("\\b(dear |hi |hello |respected )").containsMatchIn(lower)
+        val hasSignOff = Regex("\\b(regards|sincerely|best|thank you|thanks,)").containsMatchIn(lower)
+        return hasSubject || (hasSalutation && hasSignOff)
+    }
+
+    private fun openSendEmailDialog(draftText: String) {
+        val subjectMatch = Regex("(?im)^\\s*subject\\s*:\\s*(.+)$").find(draftText)
+        val extractedSubject = subjectMatch?.groupValues?.getOrNull(1)?.trim() ?: ""
+        val extractedBody = if (subjectMatch != null) {
+            draftText.replaceFirst(subjectMatch.value, "").trim()
+        } else {
+            draftText.trim()
+        }
+
+        val layout = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(40, 24, 40, 12)
+        }
+        val etTo = EditText(this).apply {
+            hint = "Recipient Email (e.g. hr@company.com)"
+            inputType = InputType.TYPE_TEXT_VARIATION_EMAIL_ADDRESS
+        }
+        val etSub = EditText(this).apply {
+            hint = "Subject"
+            setText(extractedSubject)
+        }
+        val etBody = EditText(this).apply {
+            hint = "Email Body"
+            setText(extractedBody)
+            minLines = 5
+            maxLines = 10
+            isSingleLine = false
+        }
+        layout.addView(etTo)
+        layout.addView(etSub)
+        layout.addView(etBody)
+
+        AlertDialog.Builder(this)
+            .setTitle("📧 Send Email Draft")
+            .setView(layout)
+            .setPositiveButton("🚀 Send Now") { _, _ ->
+                val to = etTo.text.toString().trim()
+                val sub = etSub.text.toString().trim().ifBlank { "Message from Krushna" }
+                val body = etBody.text.toString().trim()
+                if (to.isBlank() || !to.contains("@")) {
+                    Toast.makeText(this, "Please enter a valid recipient email.", Toast.LENGTH_SHORT).show()
+                    return@setPositiveButton
+                }
+                lifecycleScope.launch {
+                    val result = client.sendEmailDirect(to, sub, body)
+                    if (result.isSuccess) {
+                        val msg = result.getOrNull() ?: "Email sent!"
+                        appendLog("KRONOS CLONE", "✅ $msg (To: $to)")
+                        Toast.makeText(this@MainActivity, msg, Toast.LENGTH_LONG).show()
+                    } else {
+                        // Fallback to phone's Gmail / Mail app pre-filled
+                        val mailUri = Uri.parse(
+                            "mailto:${Uri.encode(to)}?subject=${Uri.encode(sub)}&body=${Uri.encode(body)}"
+                        )
+                        startActivity(Intent(Intent.ACTION_SENDTO, mailUri))
+                        Toast.makeText(this@MainActivity, "Opening Mail app to send...", Toast.LENGTH_SHORT).show()
+                    }
+                }
+            }
+            .setNegativeButton("Cancel", null)
+            .show()
+    }
+
+    private fun appendLog(who: String, text: String, persist: Boolean = true) {
+        if (persist) {
+            client.appendChatHistory(who, text)
+        }
+
+        val dp = { v: Int -> (v * resources.displayMetrics.density).toInt() }
+        val card = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setBackgroundResource(if (who == "YOU") R.drawable.bg_kronos_input else R.drawable.bg_kronos_card)
+            setPadding(dp(10), dp(8), dp(10), dp(8))
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply {
+                bottomMargin = dp(8)
+            }
+        }
+
+        val tvHeader = TextView(this).apply {
+            this.text = if (who == "YOU") "👤 YOU" else "🤖 KRONOS CLONE"
+            setTextColor(Color.parseColor(if (who == "YOU") "#00F0FF" else "#00FF88"))
+            textSize = 11f
+            setTypeface(null, Typeface.BOLD)
+        }
+        card.addView(tvHeader)
+
+        var currentMessageText = text
+
+        if (who == "YOU") {
+            val tvMsg = TextView(this).apply {
+                this.text = text
+                setTextColor(Color.parseColor("#F0F4FC"))
+                textSize = 13f
+                setPadding(0, dp(4), 0, 0)
+            }
+            card.addView(tvMsg)
+        } else {
+            // Render prose + editable code blocks cleanly
+            val contentContainer = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                setPadding(0, dp(4), 0, dp(4))
+            }
+            val codeRegex = Regex("```(?:[a-zA-Z0-9_+-]+)?\\n([\\s\\S]*?)```")
+            var lastIdx = 0
+            for (match in codeRegex.findAll(text)) {
+                val prose = text.substring(lastIdx, match.range.first).trim()
+                if (prose.isNotEmpty()) {
+                    contentContainer.addView(TextView(this).apply {
+                        this.text = prose
+                        setTextColor(Color.parseColor("#E2E8F0"))
+                        textSize = 13f
+                        setTextIsSelectable(true)
+                    })
+                }
+                val codeContent = match.groupValues[1].trimEnd()
+                val etCode = EditText(this).apply {
+                    setText(codeContent)
+                    typeface = Typeface.MONOSPACE
+                    textSize = 12f
+                    setTextColor(Color.parseColor("#00F0FF"))
+                    setBackgroundColor(Color.parseColor("#050811"))
+                    setPadding(dp(8), dp(8), dp(8), dp(8))
+                    isSingleLine = false
+                }
+                val btnCopyCode = Button(this).apply {
+                    this.text = "📋 Copy Code"
+                    textSize = 11f
+                    setTextColor(Color.parseColor("#00F0FF"))
+                    setBackgroundColor(Color.parseColor("#1E293B"))
+                    setOnClickListener {
+                        copyToClipboard("Code", etCode.text.toString())
+                    }
+                }
+                contentContainer.addView(etCode, LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT,
+                    LinearLayout.LayoutParams.WRAP_CONTENT
+                ).apply { topMargin = dp(6) })
+                contentContainer.addView(btnCopyCode, LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.WRAP_CONTENT,
+                    dp(34)
+                ).apply { topMargin = dp(4); bottomMargin = dp(6) })
+                lastIdx = match.range.last + 1
+            }
+            val tail = text.substring(lastIdx).trim()
+            if (tail.isNotEmpty()) {
+                contentContainer.addView(TextView(this).apply {
+                    this.text = tail
+                    setTextColor(Color.parseColor("#E2E8F0"))
+                    textSize = 13f
+                    setTextIsSelectable(true)
+                })
+            }
+
+            // Full-response inline editor (toggled by Edit button)
+            val etFullEdit = EditText(this).apply {
+                setText(text)
+                setTextColor(Color.parseColor("#FFFFFF"))
+                setBackgroundColor(Color.parseColor("#0A0F1E"))
+                textSize = 13f
+                setPadding(dp(8), dp(8), dp(8), dp(8))
+                isSingleLine = false
+                visibility = View.GONE
+            }
+
+            card.addView(contentContainer)
+            card.addView(etFullEdit)
+
+            // Action row: Copy | Edit | Send Email (if email draft)
+            val actionRow = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                setPadding(0, dp(4), 0, 0)
+            }
+            val btnCopy = Button(this).apply {
+                this.text = "📋 Copy"
+                textSize = 11f
+                setTextColor(Color.parseColor("#E2E8F0"))
+                setBackgroundColor(Color.parseColor("#1E293B"))
+                setOnClickListener {
+                    val toCopy = if (etFullEdit.visibility == View.VISIBLE) etFullEdit.text.toString() else currentMessageText
+                    copyToClipboard("Response", toCopy)
+                }
+            }
+            val btnEdit = Button(this).apply {
+                this.text = "✏️ Edit"
+                textSize = 11f
+                setTextColor(Color.parseColor("#00F0FF"))
+                setBackgroundColor(Color.parseColor("#1E293B"))
+                setOnClickListener {
+                    if (etFullEdit.visibility == View.GONE) {
+                        etFullEdit.setText(currentMessageText)
+                        contentContainer.visibility = View.GONE
+                        etFullEdit.visibility = View.VISIBLE
+                        this.text = "✅ Save"
+                    } else {
+                        currentMessageText = etFullEdit.text.toString()
+                        etFullEdit.visibility = View.GONE
+                        contentContainer.removeAllViews()
+                        contentContainer.addView(TextView(this@MainActivity).apply {
+                            this.text = currentMessageText
+                            setTextColor(Color.parseColor("#E2E8F0"))
+                            textSize = 13f
+                            setTextIsSelectable(true)
+                        })
+                        contentContainer.visibility = View.VISIBLE
+                        this.text = "✏️ Edit"
+                        Toast.makeText(this@MainActivity, "Response updated!", Toast.LENGTH_SHORT).show()
+                    }
+                }
+            }
+            actionRow.addView(btnCopy, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, dp(34)).apply { marginEnd = dp(6) })
+            actionRow.addView(btnEdit, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, dp(34)).apply { marginEnd = dp(6) })
+
+            if (looksLikeEmailDraft(text)) {
+                val btnSendEmail = Button(this).apply {
+                    this.text = "🚀 Send Email"
+                    textSize = 11f
+                    setTextColor(Color.parseColor("#000000"))
+                    setBackgroundColor(Color.parseColor("#00FF88"))
+                    setOnClickListener {
+                        val draft = if (etFullEdit.visibility == View.VISIBLE) etFullEdit.text.toString() else currentMessageText
+                        openSendEmailDialog(draft)
+                    }
+                }
+                actionRow.addView(btnSendEmail, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, dp(34)))
+            }
+            card.addView(actionRow)
+        }
+
+        chatMessagesContainer.addView(card)
         scrollChat.post { scrollChat.fullScroll(ScrollView.FOCUS_DOWN) }
     }
 

@@ -118,6 +118,17 @@
                         android:textSize="12sp"
                         android:textStyle="bold" />
 
+                    <Button
+                        android:id="@+id/btnChatHistory"
+                        android:layout_width="wrap_content"
+                        android:layout_height="34dp"
+                        android:layout_marginEnd="6dp"
+                        android:backgroundTint="#1E293B"
+                        android:paddingHorizontal="10dp"
+                        android:text="📜 History"
+                        android:textColor="#00F0FF"
+                        android:textSize="11sp" />
+
                     <Spinner
                         android:id="@+id/spinnerLanguage"
                         android:layout_width="wrap_content"
@@ -167,24 +178,20 @@
                     android:textColor="#8290AB"
                     android:textSize="10sp" />
 
-                <!-- Terminal Chat Box -->
+                <!-- Interactive Chat Box (Editable Responses, Code Copy, Direct Email Send) -->
                 <ScrollView
                     android:id="@+id/scrollChat"
                     android:layout_width="match_parent"
                     android:layout_height="0dp"
                     android:layout_weight="1"
                     android:background="@drawable/bg_kronos_input"
-                    android:padding="12dp">
+                    android:padding="10dp">
 
-                    <TextView
-                        android:id="@+id/tvChatLog"
+                    <LinearLayout
+                        android:id="@+id/chatMessagesContainer"
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
-                        android:fontFamily="monospace"
-                        android:lineSpacingExtra="3dp"
-                        android:text="🤖 KRONOS CLONE:\nGood day, sir. Systems are online and standing by. Tap the microphone or type a directive below."
-                        android:textColor="#E2E8F0"
-                        android:textSize="13sp" />
+                        android:orientation="vertical" />
                 </ScrollView>
 
                 <!-- Text Input Row -->
@@ -456,6 +463,206 @@
                 </LinearLayout>
             </LinearLayout>
         </ScrollView>
+
+        <!-- VIEW 4: MINI ROBOT (Menu Bar) -->
+        <ScrollView
+            android:id="@+id/viewMiniRobot"
+            android:layout_width="match_parent"
+            android:layout_height="0dp"
+            android:layout_weight="1"
+            android:padding="14dp"
+            android:visibility="gone">
+
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:orientation="vertical">
+
+                <TextView
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:text="🤖 Mini Robot Control"
+                    android:textColor="#F0F4FC"
+                    android:textSize="18sp"
+                    android:textStyle="bold" />
+
+                <TextView
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginBottom="14dp"
+                    android:text="Control physical ESP32 / Pi robot actions via your KRONOS Server Bridge."
+                    android:textColor="#8290AB"
+                    android:textSize="12sp" />
+
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:background="@drawable/bg_kronos_card"
+                    android:orientation="vertical"
+                    android:padding="16dp">
+
+                    <TextView
+                        android:id="@+id/tvRobotStatus"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:text="Status: Checking..."
+                        android:textColor="#00F0FF"
+                        android:textSize="13sp"
+                        android:textStyle="bold" />
+
+                    <Button
+                        android:id="@+id/btnRefreshRobot"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="10dp"
+                        android:backgroundTint="#1E293B"
+                        android:text="🔄 Refresh Robot Status"
+                        android:textColor="#00F0FF" />
+
+                    <LinearLayout
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="12dp"
+                        android:orientation="horizontal">
+
+                        <Button
+                            android:id="@+id/btnRobotNod"
+                            android:layout_width="0dp"
+                            android:layout_height="wrap_content"
+                            android:layout_weight="1"
+                            android:backgroundTint="#1E293B"
+                            android:text="😊 Nod Head"
+                            android:textColor="#F0F4FC" />
+
+                        <Button
+                            android:id="@+id/btnRobotBlink"
+                            android:layout_width="0dp"
+                            android:layout_height="wrap_content"
+                            android:layout_marginStart="8dp"
+                            android:layout_weight="1"
+                            android:backgroundTint="#1E293B"
+                            android:text="💡 Blink LEDs"
+                            android:textColor="#F0F4FC" />
+                    </LinearLayout>
+
+                    <LinearLayout
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="8dp"
+                        android:orientation="horizontal">
+
+                        <Button
+                            android:id="@+id/btnRobotLeft"
+                            android:layout_width="0dp"
+                            android:layout_height="wrap_content"
+                            android:layout_weight="1"
+                            android:backgroundTint="#1E293B"
+                            android:text="👈 Look Left"
+                            android:textColor="#F0F4FC" />
+
+                        <Button
+                            android:id="@+id/btnRobotRight"
+                            android:layout_width="0dp"
+                            android:layout_height="wrap_content"
+                            android:layout_marginStart="8dp"
+                            android:layout_weight="1"
+                            android:backgroundTint="#1E293B"
+                            android:text="👉 Look Right"
+                            android:textColor="#F0F4FC" />
+                    </LinearLayout>
+                </LinearLayout>
+            </LinearLayout>
+        </ScrollView>
+
+        <!-- VIEW 5: TWILIO CALL AGENT (Menu Bar) -->
+        <ScrollView
+            android:id="@+id/viewTwilio"
+            android:layout_width="match_parent"
+            android:layout_height="0dp"
+            android:layout_weight="1"
+            android:padding="14dp"
+            android:visibility="gone">
+
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:orientation="vertical">
+
+                <TextView
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:text="📞 Twilio Call Agent"
+                    android:textColor="#F0F4FC"
+                    android:textSize="18sp"
+                    android:textStyle="bold" />
+
+                <TextView
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginBottom="14dp"
+                    android:text="Manage Twilio voice tunnel, outbound AI calls, and free Web Call."
+                    android:textColor="#8290AB"
+                    android:textSize="12sp" />
+
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:background="@drawable/bg_kronos_card"
+                    android:orientation="vertical"
+                    android:padding="16dp">
+
+                    <TextView
+                        android:id="@+id/tvTwilioStatus"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:text="STANDBY • Checking tunnel..."
+                        android:textColor="#00F0FF"
+                        android:textSize="13sp"
+                        android:textStyle="bold" />
+
+                    <Button
+                        android:id="@+id/btnTwilioTunnel"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="10dp"
+                        android:backgroundTint="#1E293B"
+                        android:text="🚀 Activate Twilio Tunnel"
+                        android:textColor="#00F0FF" />
+
+                    <EditText
+                        android:id="@+id/etTwilioTo"
+                        android:layout_width="match_parent"
+                        android:layout_height="44dp"
+                        android:layout_marginTop="12dp"
+                        android:background="@drawable/bg_kronos_input"
+                        android:hint="+919876543210 (E.164 format)"
+                        android:inputType="phone"
+                        android:paddingHorizontal="12dp"
+                        android:textColor="#F0F4FC"
+                        android:textColorHint="#8290AB"
+                        android:textSize="13sp" />
+
+                    <Button
+                        android:id="@+id/btnTwilioCall"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="10dp"
+                        android:backgroundTint="#00F0FF"
+                        android:text="📞 Place AI Call"
+                        android:textColor="#000000"
+                        android:textStyle="bold" />
+
+                    <Button
+                        android:id="@+id/btnTwilioWebCall"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="8dp"
+                        android:backgroundTint="#1E293B"
+                        android:text="🌐 Open Free Web Call"
+                        android:textColor="#00FF88" />
+                </LinearLayout>
+            </LinearLayout>
+        </ScrollView>
     </LinearLayout>
 
     <!-- SIDE NAVIGATION DRAWER (matches laptop sidebar) -->
@@ -485,6 +692,26 @@
             android:gravity="start|center_vertical"
             android:text="🏠  Mission Control"
             android:textColor="#00F0FF" />
+
+        <Button
+            android:id="@+id/navRobot"
+            android:layout_width="match_parent"
+            android:layout_height="46dp"
+            android:layout_marginTop="8dp"
+            android:backgroundTint="#00000000"
+            android:gravity="start|center_vertical"
+            android:text="🤖  Mini Robot"
+            android:textColor="#E2E8F0" />
+
+        <Button
+            android:id="@+id/navTwilio"
+            android:layout_width="match_parent"
+            android:layout_height="46dp"
+            android:layout_marginTop="8dp"
+            android:backgroundTint="#00000000"
+            android:gravity="start|center_vertical"
+            android:text="📞  Twilio Call Agent"
+            android:textColor="#E2E8F0" />
 
         <Button
             android:id="@+id/navConnections"

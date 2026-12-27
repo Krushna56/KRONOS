@@ -35,6 +35,163 @@ class KronosClient(private val context: Context) {
         get() = prefs.getString("response_language", "auto") ?: "auto"
         set(v) = prefs.edit().putString("response_language", v.lowercase().trim()).apply()
 
+    // --- Persistent Chat History ---
+    fun appendChatHistory(who: String, text: String) {
+        val arr = getChatHistoryArray()
+        arr.put(
+            JSONObject()
+                .put("who", who)
+                .put("text", text)
+                .put("ts", System.currentTimeMillis())
+        )
+        val trimmed = JSONArray()
+        val start = maxOf(0, arr.length() - 80)
+        for (i in start until arr.length()) {
+            trimmed.put(arr.getJSONObject(i))
+        }
+        prefs.edit().putString("kronos_chat_history", trimmed.toString()).apply()
+    }
+
+    fun getChatHistoryArray(): JSONArray {
+        return try {
+            JSONArray(prefs.getString("kronos_chat_history", "[]") ?: "[]")
+        } catch (_: Exception) {
+            JSONArray()
+        }
+    }
+
+    fun clearChatHistory() {
+        prefs.edit().remove("kronos_chat_history").apply()
+    }
+
+    // --- Direct Email, Mini Robot & Twilio Bridge ---
+    suspend fun sendEmailDirect(to: String, subject: String, body: String): Result<String> = withContext(Dispatchers.IO) {
+        val base = serverUrl
+        if (base.isBlank()) {
+            return@withContext Result.failure(IllegalStateException("NO_SERVER"))
+        }
+        try {
+            val payload = JSONObject()
+                .put("to", to.trim())
+                .put("subject", subject.trim())
+                .put("body", body.trim())
+            val req = Request.Builder()
+                .url("$base/api/chat/send-email")
+                .post(payload.toString().toRequestBody("application/json".toMediaType()))
+                .build()
+            http.newCall(req).execute().use { resp ->
+                val raw = resp.body?.string() ?: "{}"
+                if (resp.isSuccessful) {
+                    val msg = JSONObject(raw).optString("message", "Email sent successfully, sir.")
+                    Result.success(msg.ifBlank { "Email sent successfully, sir." })
+                } else {
+                    val detail = try { JSONObject(raw).optString("detail", raw) } catch (_: Exception) { raw }
+                    Result.failure(RuntimeException("HTTP ${resp.code}: $detail"))
+                }
+            }
+        } catch (e: Exception) {
+            Result.failure(e)
+        }
+    }
+
+    suspend fun getRobotStatus(): String = withContext(Dispatchers.IO) {
+        val base = serverUrl
+        if (base.isBlank()) return@withContext "Server URL not configured (Connections)."
+        try {
+            val req = Request.Builder().url("$base/api/robot/status").get().build()
+            http.newCall(req).execute().use { resp ->
+                if (!resp.isSuccessful) return@use "HTTP ${resp.code}"
+                val json = JSONObject(resp.body?.string() ?: "{}")
+                val status = json.optString("status", "offline").uppercase()
+                val count = json.optInt("connected_robots", 0)
+                "Status: $status ($count robot(s) connected)"
+            }
+        } catch (e: Exception) {
+            "Offline (${e.message})"
+        }
+    }
+
+    suspend fun triggerRobotAction(action: String): String = withContext(Dispatchers.IO) {
+        val base = serverUrl
+        if (base.isBlank()) return@withContext "Set KRONOS Server URL in Connections first, sir."
+        try {
+            val payload = JSONObject().put("action", action)
+            val req = Request.Builder()
+                .url("$base/api/robot/action")
+                .post(payload.toString().toRequestBody("application/json".toMediaType()))
+                .build()
+            http.newCall(req).execute().use { resp ->
+                if (resp.isSuccessful) "Robot action '$action' executed, sir."
+                else "Robot error: HTTP ${resp.code}"
+            }
+        } catch (e: Exception) {
+            "Robot unreachable: ${e.message}"
+        }
+    }
+
+    suspend fun getTelephonyStatus(): String = withContext(Dispatchers.IO) {
+        val base = serverUrl
+        if (base.isBlank()) return@withContext "Server URL not configured (Connections)."
+        try {
+            val req = Request.Builder().url("$base/api/telephony/tunnel-status").get().build()
+            http.newCall(req).execute().use { resp ->
+                if (!resp.isSuccessful) return@use "HTTP ${resp.code}"
+                val json = JSONObject(resp.body?.string() ?: "{}")
+                val active = json.optBoolean("active", false)
+                val url = json.optString("public_url", "")
+                if (active && url.isNotBlank()) "ONLINE • Tunnel: $url"
+                else "STANDBY • Tunnel offline"
+            }
+        } catch (e: Exception) {
+            "Offline (${e.message})"
+        }
+    }
+
+    suspend fun startTelephonyTunnel(): String = withContext(Dispatchers.IO) {
+        val base = serverUrl
+        if (base.isBlank()) return@withContext "Set KRONOS Server URL in Connections first, sir."
+        try {
+            val req = Request.Builder()
+                .url("$base/api/telephony/start-tunnel")
+                .post("{}".toRequestBody("application/json".toMediaType()))
+                .build()
+            http.newCall(req).execute().use { resp ->
+                if (resp.isSuccessful) {
+                    val url = JSONObject(resp.body?.string() ?: "{}").optString("public_url", "")
+                    if (url.isNotBlank()) "Tunnel active: $url" else "Telephony tunnel activated."
+                } else {
+                    "Tunnel error: HTTP ${resp.code}"
+                }
+            }
+        } catch (e: Exception) {
+            "Failed: ${e.message}"
+        }
+    }
+
+    suspend fun makeOutboundCall(phoneNumber: String): String = withContext(Dispatchers.IO) {
+        val base = serverUrl
+        if (base.isBlank()) return@withContext "Set KRONOS Server URL in Connections first, sir."
+        try {
+            val payload = JSONObject().put("to", phoneNumber.trim())
+            val req = Request.Builder()
+                .url("$base/api/telephony/make-call")
+                .post(payload.toString().toRequestBody("application/json".toMediaType()))
+                .build()
+            http.newCall(req).execute().use { resp ->
+                val raw = resp.body?.string() ?: "{}"
+                val json = try { JSONObject(raw) } catch (_: Exception) { JSONObject() }
+                val msg = json.optString("message", "")
+                if (resp.isSuccessful && json.optString("status") != "error") {
+                    msg.ifBlank { "AI Call initiated to $phoneNumber, sir." }
+                } else {
+                    msg.ifBlank { "Call failed (HTTP ${resp.code}): $raw" }
+                }
+            }
+        } catch (e: Exception) {
+            "Call error: ${e.message}"
+        }
+    }
+
     fun appendContactTurn(contact: String, speaker: String, text: String) {
         val key = "wa_hist_${contact.lowercase().trim()}"
         val arr = try {
