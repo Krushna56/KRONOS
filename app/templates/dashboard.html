@@ -337,12 +337,33 @@
             to { transform: rotate(0deg); }
         }
 
+        /* Compact Voice Bar + ChatGPT-style Conversation */
+        .orb-section {
+            display: flex;
+            flex-direction: row;
+            align-items: center;
+            justify-content: space-between;
+            gap: 14px;
+            width: 100%;
+            max-width: 840px;
+            margin: 0 auto 6px auto;
+            padding: 6px 12px;
+            background: rgba(0, 0, 0, 0.28);
+            border: 1px solid rgba(0, 240, 255, 0.14);
+            border-radius: 14px;
+        }
+        .hologram-orb-container {
+            width: 44px;
+            height: 44px;
+            flex-shrink: 0;
+        }
+        .orb-ring { display: none; }
         .core-orb {
-            width: 72px;
-            height: 72px;
+            width: 40px;
+            height: 40px;
             border-radius: 50%;
             background: radial-gradient(circle, #00f0ff 0%, #3a0099 75%, #050510 100%);
-            box-shadow: 0 0 36px rgba(0, 240, 255, 0.6), inset 0 0 16px #fff;
+            box-shadow: 0 0 18px rgba(0, 240, 255, 0.55), inset 0 0 10px #fff;
             transition: transform 0.2s ease, box-shadow 0.2s ease;
             position: relative;
             cursor: pointer;
@@ -350,12 +371,12 @@
 
         .core-orb.listening {
             animation: pulse-orb 1.2s infinite alternate;
-            box-shadow: 0 0 70px rgba(0, 255, 136, 0.8), inset 0 0 25px #00ff88;
+            box-shadow: 0 0 36px rgba(0, 255, 136, 0.85), inset 0 0 14px #00ff88;
         }
 
         .core-orb.speaking {
             animation: speak-orb 0.8s infinite alternate;
-            box-shadow: 0 0 70px rgba(138, 43, 226, 0.9), inset 0 0 25px #ff00bb;
+            box-shadow: 0 0 36px rgba(138, 43, 226, 0.9), inset 0 0 14px #ff00bb;
         }
 
         @keyframes pulse-orb {
@@ -370,63 +391,143 @@
 
         /* Voice Canvas Visualizer */
         #visualizer-canvas {
-            width: 100%;
-            height: 36px;
-            margin-top: 6px;
+            flex: 1;
+            height: 28px;
             border-radius: 8px;
-            background: rgba(0, 0, 0, 0.3);
+            background: rgba(0, 0, 0, 0.25);
         }
 
-        /* Live Conversation Terminal */
+        /* ChatGPT-style Conversation Thread */
         .terminal-box {
-            background: rgba(0, 0, 0, 0.45);
-            border: 1px solid rgba(255, 255, 255, 0.05);
-            border-radius: 12px;
-            padding: 12px;
+            background: transparent;
+            border: none;
+            padding: 12px 6px;
             flex: 1;
-            min-height: 120px;
+            min-height: 160px;
+            width: 100%;
+            max-width: 840px;
+            margin: 0 auto;
             overflow-y: auto;
-            font-family: var(--font-mono);
-            font-size: 0.84rem;
+            font-family: var(--font-main);
+            font-size: 0.94rem;
             display: flex;
             flex-direction: column;
-            gap: 10px;
-            margin-top: 8px;
+            gap: 16px;
         }
 
         .terminal-msg {
             display: flex;
             flex-direction: column;
             gap: 4px;
-            animation: fadeIn 0.3s ease;
+            animation: fadeIn 0.25s ease;
+        }
+
+        .terminal-msg.user {
+            align-self: flex-end;
+            max-width: 78%;
         }
 
         .terminal-msg.user .sender {
-            color: var(--cyan-neon);
+            display: none;
+        }
+
+        .terminal-msg.user .bubble {
+            background: rgba(0, 240, 255, 0.13);
+            border: 1px solid rgba(0, 240, 255, 0.28);
+            padding: 10px 16px;
+            border-radius: 18px 18px 4px 18px;
+            line-height: 1.5;
+            color: #f8fafc;
+        }
+
+        .terminal-msg.clone {
+            align-self: flex-start;
+            width: 100%;
         }
 
         .terminal-msg.clone .sender {
-            color: #ff77ee;
-        }
-
-        .terminal-msg .sender {
+            color: var(--cyan-neon);
             font-size: 0.72rem;
             font-weight: 700;
-            text-transform: uppercase;
-            letter-spacing: 1px;
-        }
-
-        .terminal-msg .bubble {
-            background: rgba(255, 255, 255, 0.04);
-            padding: 8px 12px;
-            border-radius: 8px;
-            line-height: 1.45;
-            color: #d8e2f5;
+            letter-spacing: 0.8px;
+            display: flex;
+            align-items: center;
+            gap: 6px;
         }
 
         .terminal-msg.clone .bubble {
-            background: rgba(138, 43, 226, 0.12);
-            border-left: 2px solid var(--purple-neon);
+            background: rgba(255, 255, 255, 0.025);
+            border: 1px solid rgba(255, 255, 255, 0.06);
+            padding: 12px 16px;
+            border-radius: 14px;
+            line-height: 1.6;
+            color: #e2e8f0;
+        }
+
+        /* ChatGPT-style Bottom Composer */
+        .chatgpt-composer {
+            width: 100%;
+            max-width: 840px;
+            margin: 10px auto 0 auto;
+            background: rgba(12, 18, 34, 0.95);
+            border: 1px solid rgba(0, 240, 255, 0.25);
+            border-radius: 18px;
+            padding: 10px 14px;
+            display: flex;
+            flex-direction: column;
+            gap: 8px;
+            box-shadow: 0 6px 24px rgba(0, 0, 0, 0.35);
+        }
+        .chatgpt-composer:focus-within {
+            border-color: var(--cyan-neon);
+        }
+        .sidebar-sessions {
+            display: flex;
+            flex-direction: column;
+            gap: 4px;
+            max-height: 300px;
+            overflow-y: auto;
+            margin-top: 8px;
+        }
+        .session-group-label {
+            font-size: 0.66rem;
+            text-transform: uppercase;
+            letter-spacing: 1px;
+            color: var(--text-muted);
+            padding: 6px 8px 2px 8px;
+        }
+        .session-item {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 6px;
+            padding: 7px 10px;
+            border-radius: 8px;
+            font-size: 0.8rem;
+            color: #cbd5e1;
+            cursor: pointer;
+            transition: background 0.15s;
+        }
+        .session-item:hover, .session-item.active {
+            background: rgba(0, 240, 255, 0.12);
+            color: #fff;
+        }
+        .session-item-title {
+            flex: 1;
+            white-space: nowrap;
+            overflow: hidden;
+            text-overflow: ellipsis;
+        }
+        .session-del-btn {
+            background: transparent;
+            border: none;
+            color: #94a3b8;
+            cursor: pointer;
+            font-size: 0.75rem;
+            padding: 2px 4px;
+        }
+        .session-del-btn:hover {
+            color: #ff6b6b;
         }
 
         /* Action Buttons */
@@ -953,7 +1054,13 @@
                 <span>⚙️ Settings</span>
             </button>
 
-            <div class="sidebar-label" style="margin-top: 18px;">Quick Links</div>
+            <div class="sidebar-label" style="margin-top: 16px;">ChatGPT History</div>
+            <button class="nav-item" id="btn-new-chat" onclick="startNewChatSession()" style="background: rgba(0,240,255,0.12); border: 1px solid rgba(0,240,255,0.3); color: var(--cyan-neon);">
+                <span>➕ New Chat</span>
+            </button>
+            <div class="sidebar-sessions" id="sidebar-chat-sessions"></div>
+
+            <div class="sidebar-label" style="margin-top: 16px;">Quick Links</div>
             <a class="nav-item" href="/call" target="_blank" style="text-decoration: none;">
                 <span>📞 Free Voice Call</span>
             </a>
@@ -990,45 +1097,40 @@
                     <div class="orb-ring ring-3"></div>
                     <div class="core-orb" id="orb-core" onclick="toggleMicrophone()" title="Click to activate voice"></div>
                 </div>
-                <div id="orb-instruction" style="font-size: 0.8rem; color: var(--text-muted); font-family: var(--font-mono); margin-top: 6px;">
-                    CLICK TO GIVE PERMISSION & SPEAK
+                <div id="orb-instruction" style="font-size: 0.74rem; color: var(--text-muted); font-family: var(--font-mono); white-space: nowrap;">
+                    TAP ORB OR TYPE BELOW
                 </div>
                 <canvas id="visualizer-canvas"></canvas>
             </div>
 
-            <!-- Live Speech Conversation -->
+            <!-- ChatGPT-Style Conversation Thread -->
             <div style="width: 100%; flex: 1; min-height: 0; display: flex; flex-direction: column;">
                 <div class="terminal-box" id="terminal-history">
                     <div class="terminal-msg clone">
-                        <span class="sender">🤖 KRONOS CLONE</span>
-                        <div class="bubble">Good day, sir. Systems are online and standing by. Push the microphone to speak, or address me by name ("Jarvis" or "Kronos") whenever you require assistance.</div>
+                        <span class="sender">🤖 KRONOS</span>
+                        <div class="bubble">Good day, sir. Systems are online and standing by. Start a new chat or type a message below.</div>
                     </div>
                 </div>
 
-                <!-- Text input bar -->
-                <div style="display: flex; gap: 8px; margin-top: 12px; width: 100%;">
-                    <input type="text" id="user-text-input" placeholder="Type a message or question in Hinglish / English..." 
-                           style="flex: 1; padding: 12px 16px; border-radius: 10px; border: 1px solid rgba(0,240,255,0.25); background: rgba(0,0,0,0.5); color: #fff; font-family: var(--font-main); font-size: 0.9rem; outline: none;"
-                           onkeypress="if(event.key === 'Enter') sendTypedMessage()">
-                    <button class="btn btn-primary" style="flex: 0 0 90px;" onclick="sendTypedMessage()">Send ➔</button>
-                </div>
-
-                <div class="btn-row" style="display: flex; gap: 8px; margin-top: 10px; flex-wrap: wrap;">
-                    <button class="btn btn-primary" id="btn-mic" onclick="toggleMicrophone()" style="flex: 1; min-width: 170px;">
-                        <span id="btn-mic-icon">🎙️</span> <span id="btn-mic-text">Click to Speak (Push-to-Talk)</span>
-                    </button>
-                    <!-- Separate MUTE / UNMUTE Toggle Button -->
-                    <button class="btn btn-secondary" id="btn-mute" onclick="toggleMute()" 
-                            style="background: rgba(255, 170, 0, 0.15); border-color: rgba(255, 170, 0, 0.4); color: #ffaa00; min-width: 95px;" 
-                            title="Toggle microphone mute">
-                        <span id="btn-mute-icon">🔇</span> <span id="btn-mute-text">Mute</span>
-                    </button>
-                    <!-- Separate STOP Button (Stops AI response) -->
-                    <button class="btn btn-secondary" id="btn-stop-speech" onclick="stopSpeakingNow()" 
-                            style="background: rgba(255, 70, 70, 0.15); border-color: rgba(255, 70, 70, 0.4); color: #ff6b6b; min-width: 85px;" 
-                            title="Stop KRONOS speech immediately">
-                        🛑 Stop
-                    </button>
+                <!-- ChatGPT-Style Bottom Composer -->
+                <div class="chatgpt-composer">
+                    <div style="display: flex; gap: 8px; width: 100%; align-items: center;">
+                        <input type="text" id="user-text-input" placeholder="Message KRONOS..."
+                               style="flex: 1; padding: 8px 6px; border: none; background: transparent; color: #fff; font-family: var(--font-main); font-size: 0.94rem; outline: none;"
+                               onkeypress="if(event.key === 'Enter') sendTypedMessage()">
+                        <button class="btn btn-primary" style="flex: 0 0 auto; padding: 8px 16px; border-radius: 12px;" onclick="sendTypedMessage()">Send ➔</button>
+                    </div>
+                    <div class="btn-row" style="display: flex; gap: 8px; flex-wrap: wrap; border-top: 1px solid rgba(255,255,255,0.06); padding-top: 8px;">
+                        <button class="msg-action-btn" id="btn-mic" onclick="toggleMicrophone()" style="color: var(--cyan-neon);">
+                            <span id="btn-mic-icon">🎙️</span> <span id="btn-mic-text">Speak (Push-to-Talk)</span>
+                        </button>
+                        <button class="msg-action-btn" id="btn-mute" onclick="toggleMute()" style="color: #ffaa00;" title="Toggle microphone mute">
+                            <span id="btn-mute-icon">🔇</span> <span id="btn-mute-text">Mute</span>
+                        </button>
+                        <button class="msg-action-btn" id="btn-stop-speech" onclick="stopSpeakingNow()" style="color: #ff6b6b;" title="Stop KRONOS speech immediately">
+                            🛑 Stop
+                        </button>
+                    </div>
                 </div>
             </div>
         </div>
@@ -1874,63 +1976,201 @@
             sendToClone(text);
         }
 
-        const WEB_CHAT_HISTORY_KEY = 'kronos_web_chat_history';
+        const CHAT_SESSIONS_KEY = 'kronos_chat_sessions_v1';
+        const ACTIVE_SESSION_KEY = 'kronos_active_session_v1';
+        let activeSessionId = localStorage.getItem(ACTIVE_SESSION_KEY) || '';
 
-        function getWebChatHistory() {
+        function getChatSessions() {
             try {
-                return JSON.parse(localStorage.getItem(WEB_CHAT_HISTORY_KEY) || '[]');
+                const parsed = JSON.parse(localStorage.getItem(CHAT_SESSIONS_KEY) || '[]');
+                return Array.isArray(parsed) ? parsed : [];
             } catch (e) {
                 return [];
             }
         }
 
-        function saveWebChatTurn(sender, text) {
-            if (!text || !text.trim()) return;
-            const arr = getWebChatHistory();
-            arr.push({ sender, text, ts: Date.now() });
-            const trimmed = arr.slice(-80);
-            localStorage.setItem(WEB_CHAT_HISTORY_KEY, JSON.stringify(trimmed));
+        function saveChatSessions(sessions) {
+            localStorage.setItem(CHAT_SESSIONS_KEY, JSON.stringify(sessions.slice(0, 40)));
+        }
+
+        function ensureActiveSession() {
+            let sessions = getChatSessions();
+            let current = sessions.find(s => s.id === activeSessionId);
+            if (!current) {
+                if (sessions.length > 0) {
+                    current = sessions[0];
+                } else {
+                    current = {
+                        id: 'chat_' + Date.now(),
+                        title: 'New Chat',
+                        updatedAt: Date.now(),
+                        messages: []
+                    };
+                    sessions.unshift(current);
+                    saveChatSessions(sessions);
+                }
+                activeSessionId = current.id;
+                localStorage.setItem(ACTIVE_SESSION_KEY, activeSessionId);
+            }
+            return current;
+        }
+
+        function startNewChatSession() {
+            const sessions = getChatSessions();
+            const newSess = {
+                id: 'chat_' + Date.now(),
+                title: 'New Chat',
+                updatedAt: Date.now(),
+                messages: []
+            };
+            sessions.unshift(newSess);
+            saveChatSessions(sessions);
+            activeSessionId = newSess.id;
+            localStorage.setItem(ACTIVE_SESSION_KEY, activeSessionId);
+            switchView('dashboard');
+            renderActiveSessionMessages();
             renderHomeChatHistory();
         }
 
+        function switchChatSession(sessionId) {
+            activeSessionId = sessionId;
+            localStorage.setItem(ACTIVE_SESSION_KEY, activeSessionId);
+            switchView('dashboard');
+            renderActiveSessionMessages();
+            renderHomeChatHistory();
+        }
+
+        function deleteChatSession(sessionId, ev) {
+            if (ev) ev.stopPropagation();
+            let sessions = getChatSessions().filter(s => s.id !== sessionId);
+            saveChatSessions(sessions);
+            if (activeSessionId === sessionId) {
+                activeSessionId = sessions[0]?.id || '';
+                localStorage.setItem(ACTIVE_SESSION_KEY, activeSessionId);
+                ensureActiveSession();
+                renderActiveSessionMessages();
+            }
+            renderHomeChatHistory();
+        }
+
+        function renderActiveSessionMessages() {
+            const history = document.getElementById('terminal-history');
+            if (!history) return;
+            history.innerHTML = '';
+            const sess = ensureActiveSession();
+            if (!sess.messages || sess.messages.length === 0) {
+                appendMessage('clone', 'Good day, sir. Systems are online and standing by. Start a conversation or tap the mic below.', false, false);
+                return;
+            }
+            sess.messages.forEach(m => appendMessage(m.sender, m.text, false, false));
+        }
+
+        function saveWebChatTurn(sender, text) {
+            if (!text || !text.trim()) return;
+            const sessions = getChatSessions();
+            let idx = sessions.findIndex(s => s.id === activeSessionId);
+            if (idx === -1) {
+                const s = ensureActiveSession();
+                sessions.unshift(s);
+                idx = 0;
+            }
+            const sess = sessions[idx];
+            sess.messages = sess.messages || [];
+            sess.messages.push({ sender, text, ts: Date.now() });
+            if (sender === 'user' && (sess.title === 'New Chat' || !sess.title)) {
+                sess.title = text.replace(/\s+/g, ' ').trim().slice(0, 38) + (text.length > 38 ? '…' : '');
+            }
+            sess.updatedAt = Date.now();
+            sessions.splice(idx, 1);
+            sessions.unshift(sess);
+            saveChatSessions(sessions);
+            renderHomeChatHistory();
+        }
+
+        function getDateBucket(ts) {
+            const now = new Date();
+            const d = new Date(ts || Date.now());
+            const startToday = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
+            const startYesterday = startToday - 86400000;
+            const startWeek = startToday - 7 * 86400000;
+            if (d.getTime() >= startToday) return 'Today';
+            if (d.getTime() >= startYesterday) return 'Yesterday';
+            if (d.getTime() >= startWeek) return 'Previous 7 Days';
+            return 'Older';
+        }
+
         function renderHomeChatHistory() {
+            const sessions = getChatSessions();
+            const sidebarEl = document.getElementById('sidebar-chat-sessions');
+            if (sidebarEl) {
+                sidebarEl.innerHTML = '';
+                const groups = {};
+                sessions.forEach(s => {
+                    const b = getDateBucket(s.updatedAt);
+                    if (!groups[b]) groups[b] = [];
+                    groups[b].push(s);
+                });
+                ['Today', 'Yesterday', 'Previous 7 Days', 'Older'].forEach(label => {
+                    if (!groups[label] || !groups[label].length) return;
+                    const lbl = document.createElement('div');
+                    lbl.className = 'session-group-label';
+                    lbl.textContent = label;
+                    sidebarEl.appendChild(lbl);
+                    groups[label].forEach(s => {
+                        const row = document.createElement('div');
+                        row.className = 'session-item' + (s.id === activeSessionId ? ' active' : '');
+                        row.onclick = () => switchChatSession(s.id);
+                        const titleSpan = document.createElement('span');
+                        titleSpan.className = 'session-item-title';
+                        titleSpan.textContent = '💬 ' + (s.title || 'New Chat');
+                        const delBtn = document.createElement('button');
+                        delBtn.className = 'session-del-btn';
+                        delBtn.textContent = '🗑️';
+                        delBtn.title = 'Delete chat';
+                        delBtn.onclick = (e) => deleteChatSession(s.id, e);
+                        row.appendChild(titleSpan);
+                        row.appendChild(delBtn);
+                        sidebarEl.appendChild(row);
+                    });
+                });
+            }
+
             const listEl = document.getElementById('home-chat-history-list');
             if (!listEl) return;
-            const arr = getWebChatHistory();
-            if (!arr.length) {
-                listEl.innerHTML = '<div style="font-size: 0.78rem; color: var(--text-muted);">No saved messages yet.</div>';
+            if (!sessions.length) {
+                listEl.innerHTML = '<div style="font-size: 0.78rem; color: var(--text-muted);">No saved chats yet.</div>';
                 return;
             }
             listEl.innerHTML = '';
-            arr.slice(-15).reverse().forEach(item => {
+            sessions.slice(0, 12).forEach(s => {
                 const div = document.createElement('div');
                 div.className = 'history-item';
-                const timeStr = new Date(item.ts || Date.now()).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
-                const who = item.sender === 'user' ? '👤 YOU' : '🤖 KRONOS';
-                const preview = (item.text || '').replace(/\s+/g, ' ').slice(0, 95);
-                div.innerHTML = `<div style="display:flex; justify-content:space-between; font-size:0.7rem; color:var(--cyan-neon); margin-bottom:3px;"><span>${who}</span><span style="color:var(--text-muted);">${timeStr}</span></div><div style="font-size:0.76rem; color:#e2e8f0;"></div>`;
-                div.querySelector('div:last-child').textContent = preview + ((item.text || '').length > 95 ? '…' : '');
-                div.onclick = () => {
-                    appendMessage(item.sender, item.text, false, false);
-                };
+                if (s.id === activeSessionId) div.style.borderColor = 'var(--cyan-neon)';
+                const timeStr = getDateBucket(s.updatedAt) + ' • ' + (s.messages?.length || 0) + ' msgs';
+                const header = document.createElement('div');
+                header.style.cssText = 'display:flex; justify-content:space-between; font-size:0.7rem; color:var(--cyan-neon); margin-bottom:3px;';
+                header.innerHTML = `<span>💬 ${s.id === activeSessionId ? 'ACTIVE' : 'CHAT'}</span><span style="color:var(--text-muted);">${timeStr}</span>`;
+                const title = document.createElement('div');
+                title.style.cssText = 'font-size:0.8rem; color:#e2e8f0; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;';
+                title.textContent = s.title || 'New Chat';
+                div.appendChild(header);
+                div.appendChild(title);
+                div.onclick = () => switchChatSession(s.id);
                 listEl.appendChild(div);
             });
         }
 
         function loadFullWebHistory() {
-            const history = document.getElementById('terminal-history');
-            if (!history) return;
-            history.innerHTML = '';
-            const arr = getWebChatHistory();
-            arr.forEach(item => appendMessage(item.sender, item.text, false, false));
+            renderActiveSessionMessages();
         }
 
         function clearWebHistory() {
-            localStorage.removeItem(WEB_CHAT_HISTORY_KEY);
+            localStorage.removeItem(CHAT_SESSIONS_KEY);
+            localStorage.removeItem(ACTIVE_SESSION_KEY);
+            activeSessionId = '';
+            ensureActiveSession();
+            renderActiveSessionMessages();
             renderHomeChatHistory();
-            const history = document.getElementById('terminal-history');
-            if (history) history.innerHTML = '';
-            appendMessage('clone', 'Chat history cleared, sir. Standing by.', false, false);
         }
 
         function copyTextVal(txt, btn) {
@@ -2491,8 +2731,10 @@
             if (viewName === 'settings') loadSettings();
         }
 
-        // Initialize Home Screen Chat History on load
+        // Initialize ChatGPT-style Sessions & Home History on load
         window.addEventListener('DOMContentLoaded', () => {
+            ensureActiveSession();
+            renderActiveSessionMessages();
             renderHomeChatHistory();
         });
 
