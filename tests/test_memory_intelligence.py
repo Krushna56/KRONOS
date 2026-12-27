@@ -379,3 +379,78 @@ def test_conversation_based_chat_endpoint_uses_pipeline():
             assert mock_gen.await_args.kwargs["channel"] == "chat"
     finally:
         app.dependency_overrides.clear()
+
+
+
+def test_groq_history_is_scoped_to_authenticated_user():
+    """Groq fallback must never include another user's conversation history."""
+    from app.persona.clone_engine import CloneEngine
+
+    class FakeResponse:
+        status_code = 200
+        def json(self):
+            return {"choices": [{"message": {"content": "reply"}}]}
+
+    class FakeClient:
+        last_payload = None
+        def __init__(self, *args, **kwargs):
+            pass
+        async def __aenter__(self):
+            return self
+        async def __aexit__(self, *args):
+            return False
+        async def post(self, url, json, headers):
+            FakeClient.last_payload = json
+            return FakeResponse()
+
+    async def _run():
+        reset_conversation_memory_cache()
+        user_a = get_conversation_memory(901)
+        user_b = get_conversation_memory(902)
+        user_a.add_turn("user", "USER_A_PRIVATE_CONTEXT", channel="chat")
+        user_a.add_turn("model", "USER_A_PRIVATE_REPLY", channel="chat")
+        user_b.add_turn("user", "USER_B_PRIVATE_CONTEXT", channel="chat")
+        engine = CloneEngine()
+        with patch("app.persona.clone_engine.httpx.AsyncClient", FakeClient):
+            await engine._call_groq("system", "current prompt", "fake-key", user_id=902)
+        contents = [m["content"] for m in FakeClient.last_payload["messages"]]
+        assert "USER_B_PRIVATE_CONTEXT" in contents
+        assert "USER_A_PRIVATE_CONTEXT" not in contents
+        assert "USER_A_PRIVATE_REPLY" not in contents
+        reset_conversation_memory_cache()
+
+    asyncio.run(_run())
+
+
+def test_groq_external_contact_does_not_receive_direct_user_history():
+    """External-contact Groq calls should use only the routed prompt, not personal history."""
+    from app.persona.clone_engine import CloneEngine
+
+    class FakeResponse:
+        status_code = 200
+        def json(self):
+            return {"choices": [{"message": {"content": "reply"}}]}
+
+    class FakeClient:
+        last_payload = None
+        def __init__(self, *args, **kwargs):
+            pass
+        async def __aenter__(self):
+            return self
+        async def __aexit__(self, *args):
+            return False
+        async def post(self, url, json, headers):
+            FakeClient.last_payload = json
+            return FakeResponse()
+
+    async def _run():
+        reset_conversation_memory_cache()
+        get_conversation_memory(903).add_turn("user", "PRIVATE_DIRECT_HISTORY", channel="chat")
+        engine = CloneEngine()
+        with patch("app.persona.clone_engine.httpx.AsyncClient", FakeClient):
+            await engine._call_groq("system", "external caller prompt", "fake-key", user_id=903, use_history=False)
+        contents = [m["content"] for m in FakeClient.last_payload["messages"]]
+        assert contents == ["system", "external caller prompt"]
+        reset_conversation_memory_cache()
+
+    asyncio.run(_run())
