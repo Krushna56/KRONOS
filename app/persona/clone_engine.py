@@ -45,6 +45,7 @@ class CloneEngine:
         caller_name: Optional[str] = None,
         context: Optional[str] = None,
         language: Optional[str] = None,
+        user_id: Optional[int] = None,
     ) -> str:
         """
         Generate a reply matching the user's tone.
@@ -177,6 +178,7 @@ class CloneEngine:
         system_prompt, user_prompt, routed, _ = await intelligence_pipeline.prepare_context(
             user_input=incoming_message,
             base_persona_prompt=system_prompt,
+            user_id=user_id,
             channel=channel,
             caller_name=caller_name,
             extra_context=context,
@@ -188,7 +190,9 @@ class CloneEngine:
             if is_direct_user_channel:
                 self._add_to_history("user", user_msg, channel=channel)
                 self._add_to_history("model", model_msg, channel=channel)
-                intelligence_pipeline.schedule_extraction(user_msg, model_msg, channel=channel)
+                intelligence_pipeline.schedule_extraction(
+                    user_msg, model_msg, channel=channel, user_id=user_id
+                )
 
         # 1. Try Gemini (Free & High Speed) — with full persistent context window
         from app.core.config import settings
