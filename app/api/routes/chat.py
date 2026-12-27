@@ -182,14 +182,25 @@ async def post_message(
     await db.refresh(user_message)
 
     # ============================================
-    # AI RESPONSE PLACEHOLDER
+    # GENERATE AI RESPONSE VIA UNIFIED PIPELINE
     # ============================================
+    hist_result = await db.execute(
+        select(ChatMessage)
+        .where(ChatMessage.conversation_id == conversation_id)
+        .order_by(ChatMessage.created_at.desc())
+        .limit(10)
+    )
+    recent_msgs = list(reversed(hist_result.scalars().all()))
+    conv_context = "\n".join(
+        f"{m.sender}: {m.content}" for m in recent_msgs[:-1]
+    )
 
-    ai_response_content = (
-        f"Thank you for your message: "
-        f"'{msg_in.content}'. "
-        f"As your Phase 1 personal AI assistant, "
-        f"I am fully integrated with your postgres database!"
+    ai_response_content = await clone_engine.generate_reply(
+        incoming_message=msg_in.content,
+        channel="chat",
+        caller_name=current_user.username,
+        context=conv_context or None,
+        user_id=current_user.id,
     )
 
     # ============================================
@@ -227,25 +238,36 @@ if hasattr(sys.stdout, 'reconfigure'):
 elif hasattr(sys.stdout, 'buffer'):
     sys.stdout = io.TextIOWrapper(sys.stdout.buffer, encoding='utf-8', errors='replace')
 
+from app.auth.jwt_bearer import get_optional_current_user
+from app.db.models.user import User
+
 class AskRequest(BaseModel):
     message: str
     channel: Optional[str] = "voice"
     language: Optional[str] = None
+    caller_name: Optional[str] = None
+    context: Optional[str] = None
 
 @router.post("/ask")
-async def ask_clone(request: AskRequest):
+async def ask_clone(
+    request: AskRequest,
+    current_user: Optional[User] = Depends(get_optional_current_user),
+):
     """
     Direct endpoint for Voice UI, Mini Robot, or Telephony to get a response
     in Krushna's exact authentic tone.
     """
-    logger.info(f"ðŸ“¥ [USER QUESTION] [{request.channel.upper()}]: \"{request.message}\"")
+    logger.info(f"📥 [USER QUESTION] [{(request.channel or 'voice').upper()}]: \"{request.message}\"")
 
     try:
         reply = await asyncio.wait_for(
             clone_engine.generate_reply(
                 incoming_message=request.message,
                 channel=request.channel or "voice",
+                caller_name=request.caller_name,
+                context=request.context,
                 language=request.language,
+                user_id=current_user.id if current_user else None,
             ),
             timeout=30
         )
@@ -268,11 +290,15 @@ import asyncio
 import json
 
 @router.post("/ask-stream")
-async def ask_clone_stream(request: AskRequest):
+async def ask_clone_stream(
+    request: AskRequest,
+    current_user: Optional[User] = Depends(get_optional_current_user),
+):
     """
     Real-time SSE streaming endpoint. Streams reply word-by-word for instant UI updates.
     """
-    logger.info(f"ðŸ“¥ [STREAM QUESTION] [{request.channel.upper()}]: \"{request.message}\"")
+    active_user_id = current_user.id if current_user else None
+    logger.info(f"📥 [STREAM QUESTION] [{(request.channel or 'voice').upper()}]: \"{request.message}\"")
 
     async def event_generator():
         import os, httpx
@@ -375,6 +401,7 @@ async def ask_clone_stream(request: AskRequest):
         system, user_prompt, _, _ = await intelligence_pipeline.prepare_context(
             user_input=request.message,
             base_persona_prompt=base_system,
+            user_id=active_user_id,
             channel=request.channel or "voice",
             caller_name=request.caller_name,
             extra_context=request.context,
@@ -382,9 +409,11 @@ async def ask_clone_stream(request: AskRequest):
         )
 
         if gemini_key:
+            from app.services.conversation_memory import get_conversation_memory
+            conv_mem = get_conversation_memory(active_user_id)
             payload = {
                 "systemInstruction": {"parts": [{"text": system}]},
-                "contents": conversation_memory.build_gemini_contents(user_prompt),
+                "contents": conv_mem.build_gemini_contents(user_prompt),
                 "generationConfig": {"temperature": 0.8, "maxOutputTokens": 2048}
             }
             models_to_try = [
@@ -423,9 +452,13 @@ async def ask_clone_stream(request: AskRequest):
                                 final_text = buffer.strip()
                                 if final_text:
                                     ch = request.channel or "voice"
-                                    conversation_memory.add_turn("user", request.message, channel=ch)
-                                    conversation_memory.add_turn("model", final_text, channel=ch)
-                                    intelligence_pipeline.schedule_extraction(request.message, final_text, channel=ch)
+                                    from app.services.conversation_memory import get_conversation_memory
+                                    conv_mem = get_conversation_memory(active_user_id)
+                                    conv_mem.add_turn("user", request.message, channel=ch)
+                                    conv_mem.add_turn("model", final_text, channel=ch)
+                                    intelligence_pipeline.schedule_extraction(
+                                        request.message, final_text, channel=ch, user_id=active_user_id
+                                    )
                                 logger.info(f"🤖 [STREAM COMPLETED] [{model_name}]: \"{final_text}\"")
                                 yield f"data: {json.dumps({'token': '', 'done': True})}\n\n"
                                 streamed = True
@@ -439,7 +472,10 @@ async def ask_clone_stream(request: AskRequest):
             full_reply = await clone_engine.generate_reply(
                 incoming_message=request.message,
                 channel=request.channel or "voice",
+                caller_name=request.caller_name,
+                context=request.context,
                 language=request.language,
+                user_id=active_user_id,
             )
             logger.info(f"ðŸ¤– [FALLBACK STREAM]: \"{full_reply}\"")
             words = full_reply.split(" ")

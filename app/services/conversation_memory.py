@@ -1,13 +1,12 @@
 """
-Persistent Conversation Memory & Context Window Manager
-Stores all KRONOS <-> Krushna conversations on disk (data/kronos_memory.json)
-so the agent maintains a consistent sliding context window across /ask and
-/ask-stream, remembers past discussions across restarts, and can reference
-relevant earlier chats.
+Persistent User-Scoped Conversation Memory & Context Window Manager
+Stores per-user conversations on disk (data/conversations/user_<id>.json)
+so each authenticated user maintains an isolated sliding context window and
+searchable archive across restarts. Unauthenticated sessions are strictly
+ephemeral (in-memory only, never persisted to shared disk).
 """
 
 import json
-import os
 import re
 from datetime import datetime, timezone
 from pathlib import Path
@@ -17,33 +16,49 @@ from app.core.logger import logger
 
 CONTEXT_WINDOW_TURNS = 20
 MAX_ARCHIVE_TURNS = 500
-DEFAULT_MEMORY_PATH = Path(__file__).resolve().parents[2] / "data" / "kronos_memory.json"
+CONVERSATIONS_DIR = Path(__file__).resolve().parents[2] / "data" / "conversations"
 
 
 class ConversationMemory:
-    """Manages persistent sliding context window + searchable long-term archive."""
+    """Manages sliding context window + searchable archive for a single user (or ephemeral session)."""
 
-    def __init__(self, storage_path: Optional[Path] = None):
-        self.storage_path = Path(storage_path) if storage_path else DEFAULT_MEMORY_PATH
+    def __init__(
+        self,
+        storage_path: Optional[Path] = None,
+        user_id: Optional[int] = None,
+        ephemeral: bool = False,
+    ):
+        self.user_id = user_id
+        self.ephemeral = ephemeral or (user_id is None and storage_path is None)
+        if storage_path is not None:
+            self.storage_path: Optional[Path] = Path(storage_path)
+            self.ephemeral = False
+        elif not self.ephemeral and user_id is not None:
+            self.storage_path = CONVERSATIONS_DIR / f"user_{user_id}.json"
+        else:
+            self.storage_path = None
+
         self.recent: List[Dict[str, str]] = []
         self.archive: List[Dict[str, str]] = []
         self._load()
 
     def _load(self) -> None:
-        if not self.storage_path.exists():
+        if self.ephemeral or self.storage_path is None or not self.storage_path.exists():
             return
         try:
             data = json.loads(self.storage_path.read_text(encoding="utf-8"))
             self.recent = data.get("recent", [])[-CONTEXT_WINDOW_TURNS:]
             self.archive = data.get("archive", [])[-MAX_ARCHIVE_TURNS:]
             logger.info(
-                f"[ConversationMemory] Loaded {len(self.recent)} recent + "
+                f"[ConversationMemory:user={self.user_id}] Loaded {len(self.recent)} recent + "
                 f"{len(self.archive)} archived turns."
             )
         except Exception as e:
             logger.warning(f"[ConversationMemory] Failed to load memory: {e}")
 
     def _save(self) -> None:
+        if self.ephemeral or self.storage_path is None:
+            return
         try:
             self.storage_path.parent.mkdir(parents=True, exist_ok=True)
             payload = {
@@ -58,7 +73,7 @@ class ConversationMemory:
             logger.warning(f"[ConversationMemory] Failed to save memory: {e}")
 
     def add_turn(self, role: str, content: str, channel: str = "chat") -> None:
-        """Append a turn to the persistent sliding window, archiving overflow."""
+        """Append a turn to the sliding window, archiving overflow."""
         text = (content or "").strip()
         if not text:
             return
@@ -83,10 +98,13 @@ class ConversationMemory:
         return list(self.recent[-limit:])
 
     def search_archive(self, query: str, top_k: int = 4) -> List[Dict[str, str]]:
-        """Find relevant older turns from archive based on keyword overlap."""
+        """Find relevant older turns from this user's archive based on keyword overlap."""
         if not self.archive or not query:
             return []
-        stop = {"hai", "kya", "mein", "main", "ko", "ka", "ki", "ke", "se", "the", "is", "are", "and", "or", "to", "a", "in", "of", "for", "me", "my", "you", "sir"}
+        stop = {
+            "hai", "kya", "mein", "main", "ko", "ka", "ki", "ke", "se", "the",
+            "is", "are", "and", "or", "to", "a", "in", "of", "for", "me", "my", "you", "sir",
+        }
         tokens = {
             t for t in re.findall(r"[a-z0-9]{3,}", query.lower())
             if t not in stop
@@ -149,4 +167,21 @@ class ConversationMemory:
         return contents
 
 
-conversation_memory = ConversationMemory()
+_user_memories: Dict[int, ConversationMemory] = {}
+conversation_memory = ConversationMemory(ephemeral=True)
+
+
+def get_conversation_memory(user_id: Optional[int] = None) -> ConversationMemory:
+    """Return user-scoped persistent ConversationMemory, or ephemeral memory if unauthenticated."""
+    if user_id is None:
+        return conversation_memory
+    if user_id not in _user_memories:
+        _user_memories[user_id] = ConversationMemory(user_id=user_id)
+    return _user_memories[user_id]
+
+
+def reset_conversation_memory_cache() -> None:
+    """Clear in-memory cache of user ConversationMemory instances (useful for tests/restarts)."""
+    _user_memories.clear()
+    conversation_memory.recent.clear()
+    conversation_memory.archive.clear()
