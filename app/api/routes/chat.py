@@ -361,47 +361,30 @@ async def ask_clone_stream(request: AskRequest):
         except Exception as e:
             logger.warning(f"Failed to handle send-email in stream: {e}")
 
-        # Check calendar intent for stream as well
-        calendar_keywords = [
-            "calendar", "calender", "schedule", "plan", "plans", "meeting", "meetings",
-            "aaj kya hai", "aaj kya karna", "agenda", "appointment", "routine", "aaj ka scene"
-        ]
-        q_lower = request.message.lower()
-        calendar_context = ""
-        if any(kw in q_lower for kw in calendar_keywords):
-            try:
-                from app.services.calendar_service import calendar_service
-                cal_summary = calendar_service.get_today_summary()
-                calendar_context = f"\n[LIVE GOOGLE CALENDAR SCHEDULE FOR TODAY]:\n{cal_summary}\nAnswer the user based on these exact events from their Google Calendar."
-            except Exception as e:
-                logger.warning(f"Failed to fetch calendar context for stream: {e}")
+        # Unified Intelligence Pipeline for streaming: Router -> Retrieval -> Ranking -> Persona
+        from app.api.routes.connections_routes import build_language_directive
+        from app.services.intelligence_pipeline import intelligence_pipeline
 
-        # Check Gmail/email intent for stream as well
-        gmail_context = ""
-        try:
-            from app.services.gmail_service import is_email_intent, fetch_inbox_summary
-            if is_email_intent(request.message):
-                gmail_summary = await fetch_inbox_summary(request.message)
-                gmail_context = f"\n[LIVE GMAIL INBOX RESULTS]:\n{gmail_summary}\nAnswer the user directly using these exact live emails from their Gmail inbox."
-        except Exception as e:
-            logger.warning(f"Failed to fetch Gmail context for stream: {e}")
+        base_system = clone_engine.profile.to_system_prompt_directive()
+        lang_dir = build_language_directive(request.language)
+        if lang_dir:
+            base_system += f"\n{lang_dir}"
+        if request.channel == "call":
+            base_system += "\n[CALL SCENARIO]: Be very brief and conversational."
+
+        system, user_prompt, _, _ = await intelligence_pipeline.prepare_context(
+            user_input=request.message,
+            base_persona_prompt=base_system,
+            channel=request.channel or "voice",
+            caller_name=request.caller_name,
+            extra_context=request.context,
+            language=request.language,
+        )
 
         if gemini_key:
-            from app.api.routes.connections_routes import build_language_directive
-            system = clone_engine.profile.to_system_prompt_directive()
-            lang_dir = build_language_directive(request.language)
-            if lang_dir:
-                system += f"\n{lang_dir}"
-            system += "\n" + conversation_memory.build_memory_directive(request.message)
-            if request.channel == "call":
-                system += "\n[CALL SCENARIO]: Be very brief and conversational."
-            if calendar_context:
-                system += f"\n{calendar_context}"
-            if gmail_context:
-                system += f"\n{gmail_context}"
             payload = {
                 "systemInstruction": {"parts": [{"text": system}]},
-                "contents": conversation_memory.build_gemini_contents(request.message),
+                "contents": conversation_memory.build_gemini_contents(user_prompt),
                 "generationConfig": {"temperature": 0.8, "maxOutputTokens": 2048}
             }
             models_to_try = [
@@ -439,8 +422,10 @@ async def ask_clone_stream(request: AskRequest):
                                             pass
                                 final_text = buffer.strip()
                                 if final_text:
-                                    conversation_memory.add_turn("user", request.message, channel=request.channel or "voice")
-                                    conversation_memory.add_turn("model", final_text, channel=request.channel or "voice")
+                                    ch = request.channel or "voice"
+                                    conversation_memory.add_turn("user", request.message, channel=ch)
+                                    conversation_memory.add_turn("model", final_text, channel=ch)
+                                    intelligence_pipeline.schedule_extraction(request.message, final_text, channel=ch)
                                 logger.info(f"🤖 [STREAM COMPLETED] [{model_name}]: \"{final_text}\"")
                                 yield f"data: {json.dumps({'token': '', 'done': True})}\n\n"
                                 streamed = True

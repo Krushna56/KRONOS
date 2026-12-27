@@ -1,0 +1,353 @@
+"""
+Unified KRONOS Intelligence Pipeline
+Single cross-device pipeline (Laptop / Android / Voice / Chat):
+  Input Context Router -> Conversation + Screen/Voice/Mobile Context
+  -> Memory Retrieval Engine (PostgreSQL + pgvector + Archive)
+  -> Memory Relevance & Ranking -> Persona Engine -> LLM Reasoning Engine
+  -> Response Generator -> Memory Extraction -> Persistent PostgreSQL + pgvector
+"""
+
+from __future__ import annotations
+
+import asyncio
+from dataclasses import dataclass, field
+from datetime import datetime, timezone
+import json
+from pathlib import Path
+import re
+from typing import Dict, List, Optional, Tuple
+
+from app.core.logger import logger
+from app.services.conversation_memory import conversation_memory
+
+EXTRACTED_MEMORIES_PATH = Path(__file__).resolve().parents[2] / "data" / "extracted_memories.json"
+
+_CALENDAR_KEYWORDS = (
+    "calendar", "calender", "schedule", "plan", "plans", "meeting", "meetings",
+    "aaj kya hai", "aaj kya karna", "agenda", "appointment", "routine", "aaj ka scene",
+)
+
+_FACT_TRIGGERS = (
+    (re.compile(r"\b(?:remember(?: that)?|yaad rakh(?:na)?|note that)\s+(.{6,160})", re.I), "note"),
+    (re.compile(r"\b(?:i prefer|i like|mujhe pasand|my favorite)\s+(.{4,120})", re.I), "preference"),
+    (re.compile(r"\b(?:i am working on|working on|mera project|my project is)\s+(.{4,120})", re.I), "project"),
+    (re.compile(r"\b(?:my interview|interview (?:is|on|at)|deadline (?:is|on))\s+(.{4,120})", re.I), "schedule"),
+    (re.compile(r"\b(?:my (?:email|phone|number|college|company|role) is)\s+(.{3,100})", re.I), "profile"),
+)
+
+
+@dataclass
+class RoutedContext:
+    user_input: str
+    channel: str
+    device_kind: str
+    caller_name: Optional[str]
+    language: Optional[str]
+    conversation_turns: List[Dict[str, str]] = field(default_factory=list)
+    device_context: str = ""
+    is_direct_user_channel: bool = True
+
+
+@dataclass
+class RankedMemory:
+    key: str
+    value: str
+    category: str
+    source: str
+    score: float
+
+
+def _load_local_memories() -> List[Dict[str, str]]:
+    if not EXTRACTED_MEMORIES_PATH.exists():
+        return []
+    try:
+        data = json.loads(EXTRACTED_MEMORIES_PATH.read_text(encoding="utf-8"))
+        return data if isinstance(data, list) else []
+    except Exception:
+        return []
+
+
+def _save_local_memory(key: str, value: str, category: str) -> None:
+    try:
+        EXTRACTED_MEMORIES_PATH.parent.mkdir(parents=True, exist_ok=True)
+        items = _load_local_memories()
+        now = datetime.now(timezone.utc).isoformat()
+        updated = False
+        for item in items:
+            if item.get("key") == key:
+                item["value"] = value
+                item["category"] = category
+                item["updated_at"] = now
+                updated = True
+                break
+        if not updated:
+            items.append({"key": key, "value": value, "category": category, "updated_at": now})
+        EXTRACTED_MEMORIES_PATH.write_text(
+            json.dumps(items[-200:], ensure_ascii=False, indent=2),
+            encoding="utf-8",
+        )
+    except Exception as exc:
+        logger.warning(f"[IntelligencePipeline] Local memory mirror failed: {exc}")
+
+
+class InputContextRouter:
+    """Stage B -> C + D: Routes user input into Conversation Context and Screen/Voice/Mobile Context."""
+
+    async def route(
+        self,
+        user_input: str,
+        channel: str = "chat",
+        caller_name: Optional[str] = None,
+        extra_context: Optional[str] = None,
+        language: Optional[str] = None,
+    ) -> RoutedContext:
+        ch = (channel or "chat").strip().lower()
+        is_direct = ch in ("voice", "chat", "web", "mobile", "android")
+        device_kind = (
+            "mobile" if ch in ("mobile", "android")
+            else "voice" if ch == "voice"
+            else "whatsapp" if ch == "whatsapp"
+            else "laptop"
+        )
+
+        turns = conversation_memory.get_window() if is_direct else []
+        ctx_parts: List[str] = []
+        if extra_context and extra_context.strip():
+            ctx_parts.append(extra_context.strip())
+
+        q_lower = (user_input or "").lower()
+        if any(kw in q_lower for kw in _CALENDAR_KEYWORDS):
+            try:
+                from app.services.calendar_service import calendar_service
+                cal_summary = calendar_service.get_today_summary()
+                if cal_summary:
+                    ctx_parts.append(f"[LIVE GOOGLE CALENDAR]:\n{cal_summary}")
+            except Exception as exc:
+                logger.warning(f"[InputContextRouter] Calendar fetch skipped: {exc}")
+
+        try:
+            from app.services.gmail_service import is_email_intent, fetch_inbox_summary
+            if is_email_intent(user_input):
+                gmail_summary = await fetch_inbox_summary(user_input)
+                if gmail_summary:
+                    ctx_parts.append(f"[LIVE GMAIL INBOX]:\n{gmail_summary}")
+        except Exception as exc:
+            logger.warning(f"[InputContextRouter] Gmail fetch skipped: {exc}")
+
+        return RoutedContext(
+            user_input=user_input,
+            channel=ch,
+            device_kind=device_kind,
+            caller_name=caller_name,
+            language=language,
+            conversation_turns=turns,
+            device_context="\n\n".join(ctx_parts),
+            is_direct_user_channel=is_direct,
+        )
+
+
+class MemoryRetrievalEngine:
+    """Stage E: Retrieves candidate memories from PostgreSQL + pgvector and local archive."""
+
+    async def retrieve(self, query: str, user_id: int = 1, limit: int = 6) -> List[RankedMemory]:
+        candidates: List[RankedMemory] = []
+
+        # 1. Primary persistent store: PostgreSQL + pgvector
+        try:
+            from app.db.session import AsyncSessionLocal
+            from app.memory.retrieval import retrieve_similar_memories
+
+            async def _query_pg():
+                async with AsyncSessionLocal() as db:
+                    return await retrieve_similar_memories(db, user_id=user_id, query=query, limit=limit)
+
+            entries = await asyncio.wait_for(_query_pg(), timeout=1.5)
+            for idx, entry in enumerate(entries):
+                candidates.append(
+                    RankedMemory(
+                        key=entry.key,
+                        value=entry.value,
+                        category=entry.category or "general",
+                        source="pgvector",
+                        score=1.0 - (idx * 0.08),
+                    )
+                )
+        except Exception as exc:
+            logger.debug(f"[MemoryRetrievalEngine] pgvector unavailable/skipped: {exc}")
+
+        # 2. Local extracted memory mirror (fast fallback when DB is offline)
+        for item in _load_local_memories():
+            k = item.get("key", "")
+            v = item.get("value", "")
+            if k and v:
+                candidates.append(
+                    RankedMemory(
+                        key=k,
+                        value=v,
+                        category=item.get("category", "general"),
+                        source="local_mirror",
+                        score=0.55,
+                    )
+                )
+
+        # 3. Conversation archive keyword hits
+        for turn in conversation_memory.search_archive(query, top_k=4):
+            candidates.append(
+                RankedMemory(
+                    key=f"past_{turn.get('role', 'user')}",
+                    value=turn.get("content", "")[:240],
+                    category="archive",
+                    source="archive",
+                    score=0.45,
+                )
+            )
+
+        return candidates
+
+
+class MemoryRelevanceRanker:
+    """Stage F: Deduplicates and ranks memories by semantic source + keyword overlap."""
+
+    def rank(self, query: str, candidates: List[RankedMemory], top_k: int = 6) -> List[RankedMemory]:
+        tokens = {t for t in re.findall(r"[a-z0-9]{3,}", (query or "").lower())}
+        dedup: Dict[str, RankedMemory] = {}
+
+        for cand in candidates:
+            sig = f"{cand.key.lower()}::{cand.value.lower()[:80]}"
+            haystack = f"{cand.key} {cand.value}".lower()
+            overlap = sum(1 for t in tokens if t in haystack)
+            boosted = cand.score + min(0.45, overlap * 0.12)
+            existing = dedup.get(sig)
+            if existing is None or boosted > existing.score:
+                dedup[sig] = RankedMemory(
+                    key=cand.key,
+                    value=cand.value,
+                    category=cand.category,
+                    source=cand.source,
+                    score=round(boosted, 3),
+                )
+
+        ranked = sorted(dedup.values(), key=lambda m: m.score, reverse=True)
+        return ranked[:top_k]
+
+
+class MemoryExtractor:
+    """Stage K -> L: Extracts meaningful facts/preferences and persists to PostgreSQL + pgvector."""
+
+    def extract_candidates(self, user_input: str) -> List[Tuple[str, str, str]]:
+        text = (user_input or "").strip()
+        if len(text) < 8:
+            return []
+        found: List[Tuple[str, str, str]] = []
+        for pattern, category in _FACT_TRIGGERS:
+            match = pattern.search(text)
+            if match:
+                val = match.group(1).strip().rstrip(".")
+                if len(val) >= 4:
+                    slug = re.sub(r"[^a-z0-9]+", "_", val.lower())[:40].strip("_") or "fact"
+                    key = f"{category}_{slug}"
+                    found.append((key, val, category))
+        return found[:3]
+
+    async def extract_and_persist(
+        self,
+        user_input: str,
+        assistant_reply: str,
+        channel: str = "chat",
+        user_id: int = 1,
+    ) -> int:
+        facts = self.extract_candidates(user_input)
+        if not facts:
+            return 0
+
+        saved_count = 0
+        for key, value, category in facts:
+            _save_local_memory(key, value, category)
+            saved_count += 1
+            try:
+                from app.db.session import AsyncSessionLocal
+                from app.memory.service import save_memory
+
+                async def _persist_pg():
+                    async with AsyncSessionLocal() as db:
+                        await save_memory(db, user_id=user_id, key=key, value=value, category=category)
+
+                await asyncio.wait_for(_persist_pg(), timeout=2.0)
+            except Exception as exc:
+                logger.debug(f"[MemoryExtractor] pgvector persist skipped ({key}): {exc}")
+
+        return saved_count
+
+
+class IntelligencePipeline:
+    """Unified orchestrator connecting Router -> Retrieval -> Ranking -> Persona -> Extraction."""
+
+    def __init__(self) -> None:
+        self.router = InputContextRouter()
+        self.retriever = MemoryRetrievalEngine()
+        self.ranker = MemoryRelevanceRanker()
+        self.extractor = MemoryExtractor()
+
+    async def prepare_context(
+        self,
+        user_input: str,
+        base_persona_prompt: str,
+        channel: str = "chat",
+        caller_name: Optional[str] = None,
+        extra_context: Optional[str] = None,
+        language: Optional[str] = None,
+    ) -> Tuple[str, str, RoutedContext, List[RankedMemory]]:
+        routed = await self.router.route(
+            user_input=user_input,
+            channel=channel,
+            caller_name=caller_name,
+            extra_context=extra_context,
+            language=language,
+        )
+
+        ranked_memories: List[RankedMemory] = []
+        if routed.is_direct_user_channel:
+            raw_memories = await self.retriever.retrieve(user_input, user_id=1, limit=6)
+            ranked_memories = self.ranker.rank(user_input, raw_memories, top_k=6)
+
+        system_prompt = base_persona_prompt
+        if routed.is_direct_user_channel:
+            system_prompt += "\n" + conversation_memory.build_memory_directive(user_input)
+            if ranked_memories:
+                mem_lines = "\n".join(
+                    f"- [{m.category}/{m.source}] {m.key}: {m.value}"
+                    for m in ranked_memories
+                )
+                system_prompt += (
+                    "\n[RETRIEVED & RANKED LONG-TERM MEMORIES]:\n"
+                    f"{mem_lines}\n"
+                    "Use these memories naturally when relevant across laptop & mobile."
+                )
+
+        speaker_label = caller_name or (
+            "Krushna (Sir)" if routed.is_direct_user_channel else "Contact"
+        )
+        user_prompt = f"[{routed.device_kind.upper()}] Message from {speaker_label}: \"{user_input}\""
+        if routed.device_context:
+            user_prompt += f"\nLive Context:\n{routed.device_context}"
+
+        return system_prompt, user_prompt, routed, ranked_memories
+
+    def schedule_extraction(
+        self,
+        user_input: str,
+        assistant_reply: str,
+        channel: str = "chat",
+    ) -> None:
+        if channel not in ("voice", "chat", "web", "mobile", "android"):
+            return
+        try:
+            loop = asyncio.get_running_loop()
+            loop.create_task(
+                self.extractor.extract_and_persist(user_input, assistant_reply, channel=channel)
+            )
+        except RuntimeError:
+            pass
+
+
+intelligence_pipeline = IntelligencePipeline()

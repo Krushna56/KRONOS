@@ -163,35 +163,32 @@ class CloneEngine:
 
         # Check for Gmail send-email or read-inbox intents
         try:
-            from app.services.gmail_service import is_email_intent, fetch_inbox_summary, try_handle_send_email
+            from app.services.gmail_service import try_handle_send_email
             send_reply = await try_handle_send_email(incoming_message)
             if send_reply:
                 self._add_to_history("user", incoming_message, channel=channel)
                 self._add_to_history("model", send_reply, channel=channel)
                 return send_reply
-            if is_email_intent(incoming_message):
-                gmail_summary = await fetch_inbox_summary(incoming_message)
-                context = f"[LIVE GMAIL INBOX RESULTS]:\n{gmail_summary}\n" + (context or "")
         except Exception as ex:
-            logger.warning(f"Failed to handle Gmail intent: {ex}")
+            logger.warning(f"Failed to handle Gmail send intent: {ex}")
 
-        is_direct_user_channel = channel in ("voice", "chat")
-
-        # Inject persistent memory + context window directive only for direct user channels
-        if is_direct_user_channel:
-            system_prompt += "\n" + self._memory.build_memory_directive(incoming_message)
-
-        speaker_label = caller_name or (
-            f"{self.profile.user_name} (Sir)" if is_direct_user_channel else "Contact"
+        # Unified Intelligence Pipeline: Router -> Retrieval -> Ranking -> Persona -> Extraction
+        from app.services.intelligence_pipeline import intelligence_pipeline
+        system_prompt, user_prompt, routed, _ = await intelligence_pipeline.prepare_context(
+            user_input=incoming_message,
+            base_persona_prompt=system_prompt,
+            channel=channel,
+            caller_name=caller_name,
+            extra_context=context,
+            language=language,
         )
-        user_prompt = f"Message from {speaker_label}: \"{incoming_message}\""
-        if context:
-            user_prompt += f"\nLive Context:\n{context}"
+        is_direct_user_channel = routed.is_direct_user_channel
 
         def _record_if_direct(user_msg: str, model_msg: str) -> None:
             if is_direct_user_channel:
                 self._add_to_history("user", user_msg, channel=channel)
                 self._add_to_history("model", model_msg, channel=channel)
+                intelligence_pipeline.schedule_extraction(user_msg, model_msg, channel=channel)
 
         # 1. Try Gemini (Free & High Speed) — with full persistent context window
         from app.core.config import settings
