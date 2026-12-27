@@ -214,11 +214,17 @@ class CloneEngine:
             except Exception as e:
                 logger.warning(f"Gemini LLM call failed: {e}")
 
-        # 2. Try Groq (Llama-3-70b) for ultra-fast generation — with history
+        # 2. Try Groq (Llama-3-70b) for ultra-fast generation — with user-scoped history
         groq_api_key = (getattr(settings, "GROQ_API_KEY", "") or os.getenv("GROQ_API_KEY", "")).strip()
         if groq_api_key:
             try:
-                reply = await self._call_groq(system_prompt, user_prompt, groq_api_key)
+                reply = await self._call_groq(
+                    system_prompt,
+                    user_prompt,
+                    groq_api_key,
+                    use_history=is_direct_user_channel,
+                    user_id=user_id,
+                )
                 if reply:
                     _record_if_direct(incoming_message, reply)
                     return reply
@@ -296,15 +302,23 @@ class CloneEngine:
             logger.warning(f"Gemini REST call failed: {e}")
         return None
 
-    async def _call_groq(self, system: str, user: str, api_key: str) -> Optional[str]:
+    async def _call_groq(
+        self,
+        system: str,
+        user: str,
+        api_key: str,
+        use_history: bool = True,
+        user_id: Optional[int] = None,
+    ) -> Optional[str]:
         url = "https://api.groq.com/openai/v1/chat/completions"
         headers = {"Authorization": f"Bearer {api_key}"}
         messages = [{"role": "system", "content": system}]
-        for h in self._history[-8:]:
-            role = "assistant" if h["role"] in ("model", "assistant") else "user"
-            messages.append({"role": role, "content": h["content"]})
-        if not messages or messages[-1]["role"] != "user":
-            messages.append({"role": "user", "content": user})
+        if use_history:
+            mem = get_conversation_memory(user_id)
+            for h in mem.get_window(8):
+                role = "assistant" if h["role"] in ("model", "assistant") else "user"
+                messages.append({"role": role, "content": h["content"]})
+        messages.append({"role": "user", "content": user})
         payload = {
             "model": "llama-3.3-70b-versatile",
             "messages": messages,

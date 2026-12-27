@@ -379,3 +379,50 @@ def test_conversation_based_chat_endpoint_uses_pipeline():
             assert mock_gen.await_args.kwargs["channel"] == "chat"
     finally:
         app.dependency_overrides.clear()
+
+
+def test_groq_fallback_uses_user_scoped_history_and_isolates_external_channels(tmp_path):
+    """Groq fallback must use user-scoped history, never leak across users or external channels, and always append current user msg."""
+    from app.persona.clone_engine import CloneEngine
+
+    reset_conversation_memory_cache()
+    captured_payloads = []
+
+    class _FakeResp:
+        status_code = 200
+        text = ""
+        def json(self):
+            return {"choices": [{"message": {"content": "ok"}}]}
+
+    class _FakeClient:
+        def __init__(self, timeout=None):
+            pass
+        async def __aenter__(self): return self
+        async def __aexit__(self, *a): return False
+        async def post(self, url, json=None, headers=None):
+            captured_payloads.append(json)
+            return _FakeResp()
+
+    with patch("app.services.conversation_memory.CONVERSATIONS_DIR", tmp_path):
+        get_conversation_memory(10).add_turn("user", "User 10 private secret")
+        get_conversation_memory(20).add_turn("user", "User 20 cooking note")
+        engine = CloneEngine()
+
+        async def _run():
+            with patch("app.persona.clone_engine.httpx.AsyncClient", _FakeClient):
+                # User 20 must NOT see User 10's history, and current msg must be appended even after a user turn
+                await engine._call_groq("SYS", "CURRENT_U20", "fake", use_history=True, user_id=20)
+                # External channel (use_history=False) must NOT receive any user history
+                await engine._call_groq("SYS", "EXT_WA_MSG", "fake", use_history=False, user_id=10)
+
+        asyncio.run(_run())
+
+    u20_msgs = str(captured_payloads[0]["messages"])
+    assert "User 10 private secret" not in u20_msgs
+    assert "User 20 cooking note" in u20_msgs
+    assert captured_payloads[0]["messages"][-1]["content"] == "CURRENT_U20"
+
+    ext_msgs = str(captured_payloads[1]["messages"])
+    assert "User 10 private secret" not in ext_msgs
+    assert captured_payloads[1]["messages"][-1]["content"] == "EXT_WA_MSG"
+    reset_conversation_memory_cache()
