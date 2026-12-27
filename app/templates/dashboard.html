@@ -1135,22 +1135,8 @@
             </div>
         </div>
 
-        <!-- RIGHT PANEL: Home Chat History & Omnichannel Messages -->
+        <!-- RIGHT PANEL: Omnichannel Messages -->
         <div style="display: flex; flex-direction: column; gap: 18px; min-height: 0; overflow-y: auto;">
-            <!-- Home Screen Chat History Card -->
-            <div class="card" id="chat-history-card">
-                <div class="card-header">
-                    <div class="card-title">📜 Chat History</div>
-                    <div style="display: flex; gap: 6px;">
-                        <button class="msg-action-btn" onclick="loadFullWebHistory()" title="Load full history into chat">Load All</button>
-                        <button class="msg-action-btn" onclick="clearWebHistory()" title="Clear saved history">🗑️ Clear</button>
-                    </div>
-                </div>
-                <div class="history-list" id="home-chat-history-list">
-                    <div style="font-size: 0.78rem; color: var(--text-muted);">No saved messages yet.</div>
-                </div>
-            </div>
-
             <!-- Omnichannel Messages -->
             <div class="card" style="flex: 1;">
                 <div class="card-header">
@@ -2134,30 +2120,6 @@
                     });
                 });
             }
-
-            const listEl = document.getElementById('home-chat-history-list');
-            if (!listEl) return;
-            if (!sessions.length) {
-                listEl.innerHTML = '<div style="font-size: 0.78rem; color: var(--text-muted);">No saved chats yet.</div>';
-                return;
-            }
-            listEl.innerHTML = '';
-            sessions.slice(0, 12).forEach(s => {
-                const div = document.createElement('div');
-                div.className = 'history-item';
-                if (s.id === activeSessionId) div.style.borderColor = 'var(--cyan-neon)';
-                const timeStr = getDateBucket(s.updatedAt) + ' • ' + (s.messages?.length || 0) + ' msgs';
-                const header = document.createElement('div');
-                header.style.cssText = 'display:flex; justify-content:space-between; font-size:0.7rem; color:var(--cyan-neon); margin-bottom:3px;';
-                header.innerHTML = `<span>💬 ${s.id === activeSessionId ? 'ACTIVE' : 'CHAT'}</span><span style="color:var(--text-muted);">${timeStr}</span>`;
-                const title = document.createElement('div');
-                title.style.cssText = 'font-size:0.8rem; color:#e2e8f0; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;';
-                title.textContent = s.title || 'New Chat';
-                div.appendChild(header);
-                div.appendChild(title);
-                div.onclick = () => switchChatSession(s.id);
-                listEl.appendChild(div);
-            });
         }
 
         function loadFullWebHistory() {
