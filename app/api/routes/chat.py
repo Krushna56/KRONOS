@@ -304,7 +304,8 @@ async def ask_clone_stream(
         import os, httpx
         streamed = False
         from app.core.config import settings
-        from app.services.conversation_memory import conversation_memory
+        from app.services.conversation_memory import get_conversation_memory
+        conv_mem = get_conversation_memory(active_user_id)
         gemini_key = (getattr(settings, "GEMINI_API_KEY", "") or os.getenv("GEMINI_API_KEY", "")).strip()
 
         # Check Google Calendar event creation intent
@@ -312,8 +313,8 @@ async def ask_clone_stream(
             from app.services.calendar_service import try_handle_calendar_command
             cal_reply = await try_handle_calendar_command(request.message)
             if cal_reply:
-                conversation_memory.add_turn("user", request.message, channel=request.channel or "voice")
-                conversation_memory.add_turn("model", cal_reply, channel=request.channel or "voice")
+                conv_mem.add_turn("user", request.message, channel=request.channel or "voice")
+                conv_mem.add_turn("model", cal_reply, channel=request.channel or "voice")
                 words = cal_reply.split(" ")
                 for i, word in enumerate(words):
                     token = word + (" " if i < len(words) - 1 else "")
@@ -328,8 +329,8 @@ async def ask_clone_stream(
             from app.services.screen_assist_service import try_handle_screen_command
             screen_reply = await try_handle_screen_command(request.message)
             if screen_reply:
-                conversation_memory.add_turn("user", request.message, channel=request.channel or "voice")
-                conversation_memory.add_turn("model", screen_reply, channel=request.channel or "voice")
+                conv_mem.add_turn("user", request.message, channel=request.channel or "voice")
+                conv_mem.add_turn("model", screen_reply, channel=request.channel or "voice")
                 words = screen_reply.split(" ")
                 for i, word in enumerate(words):
                     token = word + (" " if i < len(words) - 1 else "")
@@ -344,8 +345,8 @@ async def ask_clone_stream(
             from app.services.system_automation_service import try_handle_system_command
             sys_reply = await try_handle_system_command(request.message)
             if sys_reply:
-                conversation_memory.add_turn("user", request.message, channel=request.channel or "voice")
-                conversation_memory.add_turn("model", sys_reply, channel=request.channel or "voice")
+                conv_mem.add_turn("user", request.message, channel=request.channel or "voice")
+                conv_mem.add_turn("model", sys_reply, channel=request.channel or "voice")
                 words = sys_reply.split(" ")
                 for i, word in enumerate(words):
                     token = word + (" " if i < len(words) - 1 else "")
@@ -360,8 +361,8 @@ async def ask_clone_stream(
             from app.services.whatsapp_service import try_handle_whatsapp
             wa_reply = await try_handle_whatsapp(request.message)
             if wa_reply:
-                conversation_memory.add_turn("user", request.message, channel=request.channel or "voice")
-                conversation_memory.add_turn("model", wa_reply, channel=request.channel or "voice")
+                conv_mem.add_turn("user", request.message, channel=request.channel or "voice")
+                conv_mem.add_turn("model", wa_reply, channel=request.channel or "voice")
                 words = wa_reply.split(" ")
                 for i, word in enumerate(words):
                     token = word + (" " if i < len(words) - 1 else "")
@@ -376,8 +377,8 @@ async def ask_clone_stream(
             from app.services.gmail_service import try_handle_send_email
             send_reply = await try_handle_send_email(request.message)
             if send_reply:
-                conversation_memory.add_turn("user", request.message, channel=request.channel or "voice")
-                conversation_memory.add_turn("model", send_reply, channel=request.channel or "voice")
+                conv_mem.add_turn("user", request.message, channel=request.channel or "voice")
+                conv_mem.add_turn("model", send_reply, channel=request.channel or "voice")
                 words = send_reply.split(" ")
                 for i, word in enumerate(words):
                     token = word + (" " if i < len(words) - 1 else "")
@@ -409,8 +410,6 @@ async def ask_clone_stream(
         )
 
         if gemini_key:
-            from app.services.conversation_memory import get_conversation_memory
-            conv_mem = get_conversation_memory(active_user_id)
             payload = {
                 "systemInstruction": {"parts": [{"text": system}]},
                 "contents": conv_mem.build_gemini_contents(user_prompt),
@@ -452,8 +451,6 @@ async def ask_clone_stream(
                                 final_text = buffer.strip()
                                 if final_text:
                                     ch = request.channel or "voice"
-                                    from app.services.conversation_memory import get_conversation_memory
-                                    conv_mem = get_conversation_memory(active_user_id)
                                     conv_mem.add_turn("user", request.message, channel=ch)
                                     conv_mem.add_turn("model", final_text, channel=ch)
                                     intelligence_pipeline.schedule_extraction(
