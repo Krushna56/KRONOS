@@ -1,4 +1,4 @@
-"""Persistent Browser Session Service for Social Media Platforms (X, Reddit, Instagram, Facebook)."""
+"""Persistent Browser Session Service for Social, Dev, and Job Platforms."""
 
 from __future__ import annotations
 
@@ -12,19 +12,43 @@ from app.core.logger import logger
 DATA_DIR = Path(__file__).resolve().parents[2] / "data"
 SOCIAL_SESSIONS_DIR = DATA_DIR / "social_sessions"
 
-SOCIAL_URLS: Dict[str, str] = {
+PLATFORM_LOGIN_URLS: Dict[str, str] = {
     "instagram": "https://www.instagram.com/",
-    "twitter_x": "https://x.com/home",
-    "reddit": "https://www.reddit.com/",
+    "twitter_x": "https://x.com/i/flow/login",
+    "reddit": "https://www.reddit.com/login/",
     "facebook": "https://www.facebook.com/",
+    "discord": "https://discord.com/login",
+    "linkedin": "https://www.linkedin.com/login",
+    "github": "https://github.com/login",
+    "linkedin_jobs": "https://www.linkedin.com/jobs/",
+    "naukri": "https://www.naukri.com/nlogin/login",
+    "indeed": "https://secure.indeed.com/auth",
+    "unstop": "https://unstop.com/auth/login",
+    "wellfound": "https://wellfound.com/login",
+    "glassdoor": "https://www.glassdoor.com/profile/login_input.htm",
+    "internshala": "https://internshala.com/login/user",
 }
 
-SOCIAL_LABELS: Dict[str, str] = {
+PLATFORM_LABELS: Dict[str, str] = {
     "instagram": "Instagram",
     "twitter_x": "X (Twitter)",
     "reddit": "Reddit",
     "facebook": "Facebook",
+    "discord": "Discord",
+    "linkedin": "LinkedIn",
+    "github": "GitHub",
+    "linkedin_jobs": "LinkedIn Jobs",
+    "naukri": "Naukri.com",
+    "indeed": "Indeed",
+    "unstop": "Unstop",
+    "wellfound": "Wellfound",
+    "glassdoor": "Glassdoor",
+    "internshala": "Internshala",
 }
+
+# Backwards-compatible aliases
+SOCIAL_URLS = PLATFORM_LOGIN_URLS
+SOCIAL_LABELS = PLATFORM_LABELS
 
 _active_threads: Dict[str, threading.Thread] = {}
 
@@ -65,24 +89,23 @@ def _launch_login_window(platform: str, url: str) -> None:
             )
             page = ctx.pages[0] if ctx.pages else ctx.new_page()
             page.goto(url, wait_until="domcontentloaded", timeout=30000)
-            # Keep window open while the user logs in; exits cleanly when user closes the window
             try:
                 page.wait_for_event("close", timeout=300000)
             except Exception:
                 pass
             ctx.close()
     except Exception as exc:
-        logger.warning(f"Social login window error for {platform}: {exc}")
+        logger.warning(f"Browser login window error for {platform}: {exc}")
 
 
 def open_social_login(platform: str) -> Dict[str, str]:
-    """Start a non-blocking login window for X, Reddit, Instagram, or Facebook."""
+    """Start a non-blocking browser login window for any supported platform."""
     key = platform.strip().lower()
-    if key not in SOCIAL_URLS:
-        raise ValueError(f"Unsupported social platform: {platform}")
+    if key not in PLATFORM_LOGIN_URLS:
+        raise ValueError(f"Unsupported platform: {platform}")
 
-    url = SOCIAL_URLS[key]
-    label = SOCIAL_LABELS[key]
+    url = PLATFORM_LOGIN_URLS[key]
+    label = PLATFORM_LABELS.get(key, key.title())
 
     existing = _active_threads.get(key)
     if existing and existing.is_alive():
@@ -92,11 +115,11 @@ def open_social_login(platform: str) -> Dict[str, str]:
             "message": f"{label} login window is already open on your screen, sir.",
         }
 
-    t = threading.Thread(target=_launch_login_window, args=(key, url), daemon=True, name=f"social-login-{key}")
+    t = threading.Thread(target=_launch_login_window, args=(key, url), daemon=True, name=f"login-{key}")
     _active_threads[key] = t
     t.start()
     return {
         "status": "opened",
         "platform": key,
-        "message": f"Opened {label} browser window. Sign in once and close the window — KRONOS will save your session!",
+        "message": f"Opened {label} browser window. Sign in with your email once and close the window — KRONOS will save your session!",
     }

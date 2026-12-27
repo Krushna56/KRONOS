@@ -200,11 +200,14 @@ async def get_connections_status():
     gmail_agent = agent_manager.get("gmail")
 
     job_platforms = _load_json(JOB_PLATFORMS_PATH, DEFAULT_JOB_PLATFORMS)
+    from app.services.social_session_service import has_saved_session
     for k, v in DEFAULT_JOB_PLATFORMS.items():
         if k not in job_platforms:
             job_platforms[k] = dict(v)
+        if has_saved_session(k):
+            job_platforms[k]["session_saved"] = True
+            job_platforms[k]["connected"] = True
 
-    from app.services.social_session_service import has_saved_session
     social_platforms = _load_json(SOCIAL_PLATFORMS_PATH, DEFAULT_SOCIAL_PLATFORMS)
     for k, v in DEFAULT_SOCIAL_PLATFORMS.items():
         if k not in social_platforms:
@@ -216,6 +219,9 @@ async def get_connections_status():
 
     github_token = (os.getenv("GITHUB_TOKEN") or getattr(settings, "GITHUB_TOKEN", "") or "").strip()
     github_user = (os.getenv("GITHUB_USERNAME") or "").strip()
+    github_email = (os.getenv("GITHUB_EMAIL") or "").strip()
+    discord_email = (os.getenv("DISCORD_EMAIL") or "").strip()
+    linkedin_email = (os.getenv("LINKEDIN_EMAIL") or "").strip()
 
     return {
         "whatsapp": {
@@ -234,12 +240,24 @@ async def get_connections_status():
             "smtp_user": smtp_user,
         },
         "discord": {
-            "connected": bool(discord_agent and discord_agent.state == AgentState.CONNECTED),
+            "connected": bool(
+                (discord_agent and discord_agent.state == AgentState.CONNECTED)
+                or bool(discord_email)
+                or has_saved_session("discord")
+            ),
+            "email": discord_email,
+            "session_saved": has_saved_session("discord"),
             "token_configured": _is_real_secret(getattr(settings, "DISCORD_BOT_TOKEN", "")),
             "state": discord_agent.state.value if discord_agent else "unavailable",
         },
         "linkedin": {
-            "connected": bool(linkedin_agent and linkedin_agent.state == AgentState.CONNECTED),
+            "connected": bool(
+                (linkedin_agent and linkedin_agent.state == AgentState.CONNECTED)
+                or bool(linkedin_email)
+                or has_saved_session("linkedin")
+            ),
+            "email": linkedin_email,
+            "session_saved": has_saved_session("linkedin"),
             "token_configured": _is_real_secret(getattr(settings, "LINKEDIN_ACCESS_TOKEN", "")),
             "state": linkedin_agent.state.value if linkedin_agent else "unavailable",
         },
@@ -247,8 +265,10 @@ async def get_connections_status():
             "connected": cal_ready,
         },
         "github": {
-            "connected": _is_real_secret(github_token),
+            "connected": _is_real_secret(github_token) or bool(github_email) or bool(github_user) or has_saved_session("github"),
             "username": github_user,
+            "email": github_email,
+            "session_saved": has_saved_session("github"),
         },
         "social_platforms": social_platforms,
         "job_platforms": job_platforms,
@@ -257,35 +277,48 @@ async def get_connections_status():
 
 @router.post("/connections/connect")
 async def connect_platform(req: PlatformConnectRequest):
-    """Save credentials and connect/update a platform from the Connections panel."""
+    """Save email/browser/token credentials and connect/update a platform."""
     p = req.platform.strip().lower()
     fields = req.fields or {}
 
     if p == "discord":
+        email = str(fields.get("email", "")).strip()
         token = str(fields.get("bot_token", "")).strip()
-        if not token or len(token) < 20:
-            raise HTTPException(status_code=400, detail="Provide a valid Discord Bot Token.")
-        _upsert_env_vars({"DISCORD_BOT_TOKEN": token})
-        agent = agent_manager.get("discord")
-        if agent:
-            await agent.disconnect()
-            await agent.connect()
-        return {"status": "ok", "platform": "discord", "message": "Discord Bot Token saved and connecting."}
+        if not email and (not token or len(token) < 20):
+            raise HTTPException(status_code=400, detail="Provide your Discord Email (or Bot Token).")
+        updates = {}
+        if email:
+            updates["DISCORD_EMAIL"] = email
+        if token and len(token) >= 20:
+            updates["DISCORD_BOT_TOKEN"] = token
+        _upsert_env_vars(updates)
+        if token and len(token) >= 20:
+            agent = agent_manager.get("discord")
+            if agent:
+                await agent.disconnect()
+                await agent.connect()
+        return {"status": "ok", "platform": "discord", "message": f"Discord connected ({email or 'bot token'})."}
 
     if p == "linkedin":
+        email = str(fields.get("email", "")).strip()
         token = str(fields.get("access_token", "")).strip()
-        if not token or len(token) < 15:
-            raise HTTPException(status_code=400, detail="Provide a valid LinkedIn OAuth2 Access Token.")
-        _upsert_env_vars({"LINKEDIN_ACCESS_TOKEN": token})
-        agent = agent_manager.get("linkedin")
-        if agent:
-            await agent.disconnect()
-            await agent.connect()
+        if not email and (not token or len(token) < 15):
+            raise HTTPException(status_code=400, detail="Provide your LinkedIn Email (or OAuth2 Token).")
+        updates = {}
+        if email:
+            updates["LINKEDIN_EMAIL"] = email
+        if token and len(token) >= 15:
+            updates["LINKEDIN_ACCESS_TOKEN"] = token
+        _upsert_env_vars(updates)
+        if token and len(token) >= 15:
+            agent = agent_manager.get("linkedin")
+            if agent:
+                await agent.disconnect()
+                await agent.connect()
         return {
             "status": "ok",
             "platform": "linkedin",
-            "state": agent.state.value if agent else "saved",
-            "message": "LinkedIn token saved and connection attempted.",
+            "message": f"LinkedIn connected ({email or 'token'}).",
         }
 
     if p == "smtp":
@@ -304,74 +337,102 @@ async def connect_platform(req: PlatformConnectRequest):
         return {"status": "ok", "platform": "smtp", "message": "SMTP email settings saved."}
 
     if p == "github":
-        _upsert_env_vars({"GITHUB_TOKEN": "", "GITHUB_USERNAME": ""})
-        return {"status": "disconnected", "platform": "github"}
+        email = str(fields.get("email", "")).strip()
+        username = str(fields.get("username", "")).strip()
+        token = str(fields.get("token", "")).strip()
+        updates = {}
+        if email:
+            updates["GITHUB_EMAIL"] = email
+        if username:
+            updates["GITHUB_USERNAME"] = username
+        if token and not token.startswith("*"):
+            updates["GITHUB_TOKEN"] = token
+        if not updates:
+            raise HTTPException(status_code=400, detail="Provide GitHub Email, username, or PAT.")
+        _upsert_env_vars(updates)
+        return {"status": "ok", "platform": "github", "message": f"GitHub connected ({email or username or 'PAT'})."}
 
     if p in DEFAULT_SOCIAL_PLATFORMS:
-        from app.services.social_session_service import clear_social_session
-        clear_social_session(p)
         social_cfg = _load_json(SOCIAL_PLATFORMS_PATH, DEFAULT_SOCIAL_PLATFORMS)
-        if p in social_cfg:
-            social_cfg[p]["connected"] = False
-            social_cfg[p]["session_saved"] = False
-            _save_json(SOCIAL_PLATFORMS_PATH, social_cfg)
-        return {"status": "disconnected", "platform": p}
+        entry = dict(social_cfg.get(p, DEFAULT_SOCIAL_PLATFORMS[p]))
+        entry["email"] = str(fields.get("email", entry.get("email", ""))).strip()
+        entry["handle"] = str(fields.get("handle", entry.get("handle", ""))).strip()
+        entry["profile_url"] = str(fields.get("profile_url", entry.get("profile_url", ""))).strip()
+        entry["connected"] = bool(
+            fields.get("connected", bool(entry["email"] or entry["handle"] or entry["profile_url"]))
+        )
+        social_cfg[p] = entry
+        _save_json(SOCIAL_PLATFORMS_PATH, social_cfg)
+        return {"status": "ok", "platform": p, "data": entry, "message": f"{entry['name']} connected!"}
 
     if p in DEFAULT_JOB_PLATFORMS:
         jobs_cfg = _load_json(JOB_PLATFORMS_PATH, DEFAULT_JOB_PLATFORMS)
         entry = dict(jobs_cfg.get(p, DEFAULT_JOB_PLATFORMS[p]))
+        entry["email"] = str(fields.get("email", entry.get("email", ""))).strip()
         entry["profile_url"] = str(fields.get("profile_url", entry.get("profile_url", ""))).strip()
         entry["target_role"] = str(fields.get("target_role", entry.get("target_role", ""))).strip()
-        entry["connected"] = bool(fields.get("connected", bool(entry["profile_url"] or entry["target_role"])))
+        entry["connected"] = bool(
+            fields.get("connected", bool(entry["email"] or entry["profile_url"] or entry["target_role"]))
+        )
         jobs_cfg[p] = entry
         _save_json(JOB_PLATFORMS_PATH, jobs_cfg)
-        return {"status": "ok", "platform": p, "data": entry, "message": f"{entry['name']} updated."}
+        return {"status": "ok", "platform": p, "data": entry, "message": f"{entry['name']} connected!"}
 
     raise HTTPException(status_code=400, detail=f"Unsupported platform '{req.platform}'.")
 
 
+@router.get("/connections/browser-login/{platform}")
 @router.get("/connections/social/login/{platform}")
-async def login_social_platform(platform: str):
-    """Open a persistent Playwright browser window so the user can log in to X, Reddit, Instagram, or Facebook."""
+async def login_platform_browser(platform: str):
+    """Open a persistent Playwright browser window so the user can log in via email for any platform."""
     p = platform.strip().lower()
-    if p not in DEFAULT_SOCIAL_PLATFORMS:
-        raise HTTPException(status_code=400, detail=f"Unsupported social platform '{platform}'.")
+    from app.services.social_session_service import PLATFORM_LOGIN_URLS, open_social_login
+    if p not in PLATFORM_LOGIN_URLS:
+        raise HTTPException(status_code=400, detail=f"Unsupported platform '{platform}'.")
 
-    from app.services.social_session_service import open_social_login
     res = open_social_login(p)
-
-    social_cfg = _load_json(SOCIAL_PLATFORMS_PATH, DEFAULT_SOCIAL_PLATFORMS)
-    entry = dict(social_cfg.get(p, DEFAULT_SOCIAL_PLATFORMS[p]))
-    entry["connected"] = True
-    social_cfg[p] = entry
-    _save_json(SOCIAL_PLATFORMS_PATH, social_cfg)
+    if p in DEFAULT_SOCIAL_PLATFORMS:
+        social_cfg = _load_json(SOCIAL_PLATFORMS_PATH, DEFAULT_SOCIAL_PLATFORMS)
+        entry = dict(social_cfg.get(p, DEFAULT_SOCIAL_PLATFORMS[p]))
+        entry["connected"] = True
+        social_cfg[p] = entry
+        _save_json(SOCIAL_PLATFORMS_PATH, social_cfg)
+    elif p in DEFAULT_JOB_PLATFORMS:
+        jobs_cfg = _load_json(JOB_PLATFORMS_PATH, DEFAULT_JOB_PLATFORMS)
+        entry = dict(jobs_cfg.get(p, DEFAULT_JOB_PLATFORMS[p]))
+        entry["connected"] = True
+        jobs_cfg[p] = entry
+        _save_json(JOB_PLATFORMS_PATH, jobs_cfg)
     return res
 
 
 @router.post("/connections/disconnect/{platform}")
 async def disconnect_platform(platform: str):
-    """Disconnect a social or job platform."""
+    """Disconnect a social, dev, or job platform."""
+    from app.services.social_session_service import clear_social_session
     p = platform.strip().lower()
     if p == "discord":
-        _upsert_env_vars({"DISCORD_BOT_TOKEN": "your_discord_bot_token_here"})
+        clear_social_session("discord")
+        _upsert_env_vars({"DISCORD_BOT_TOKEN": "your_discord_bot_token_here", "DISCORD_EMAIL": ""})
         agent = agent_manager.get("discord")
         if agent:
             await agent.disconnect()
         return {"status": "disconnected", "platform": "discord"}
 
     if p == "linkedin":
-        _upsert_env_vars({"LINKEDIN_ACCESS_TOKEN": "your_linkedin_access_token_here"})
+        clear_social_session("linkedin")
+        _upsert_env_vars({"LINKEDIN_ACCESS_TOKEN": "your_linkedin_access_token_here", "LINKEDIN_EMAIL": ""})
         agent = agent_manager.get("linkedin")
         if agent:
             await agent.disconnect()
         return {"status": "disconnected", "platform": "linkedin"}
 
     if p == "github":
-        _upsert_env_vars({"GITHUB_TOKEN": "", "GITHUB_USERNAME": ""})
+        clear_social_session("github")
+        _upsert_env_vars({"GITHUB_TOKEN": "", "GITHUB_USERNAME": "", "GITHUB_EMAIL": ""})
         return {"status": "disconnected", "platform": "github"}
 
     if p in DEFAULT_SOCIAL_PLATFORMS:
-        from app.services.social_session_service import clear_social_session
         clear_social_session(p)
         social_cfg = _load_json(SOCIAL_PLATFORMS_PATH, DEFAULT_SOCIAL_PLATFORMS)
         if p in social_cfg:
@@ -381,9 +442,11 @@ async def disconnect_platform(platform: str):
         return {"status": "disconnected", "platform": p}
 
     if p in DEFAULT_JOB_PLATFORMS:
+        clear_social_session(p)
         jobs_cfg = _load_json(JOB_PLATFORMS_PATH, DEFAULT_JOB_PLATFORMS)
         if p in jobs_cfg:
             jobs_cfg[p]["connected"] = False
+            jobs_cfg[p]["session_saved"] = False
             _save_json(JOB_PLATFORMS_PATH, jobs_cfg)
         return {"status": "disconnected", "platform": p}
 

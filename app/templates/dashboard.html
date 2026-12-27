@@ -1284,16 +1284,17 @@
             <!-- Discord -->
             <div class="card">
                 <div class="card-header">
-                    <div class="card-title">🎮 Discord Bot</div>
+                    <div class="card-title">🎮 Discord</div>
                     <span class="conn-pill off" id="conn-pill-discord">OFFLINE</span>
                 </div>
                 <div style="font-size: 0.82rem; color: var(--text-muted);">
-                    Paste your Discord Bot Token from the Discord Developer Portal.
+                    Connect with your Discord Email or 1-click Browser Login (no token needed).
                 </div>
-                <label class="conn-field-label">Bot Token</label>
-                <input class="conn-input" type="password" id="discord-token-input" placeholder="Paste Discord Bot Token...">
-                <div class="btn-row" style="margin-top: 12px; gap: 8px;">
-                    <button class="btn btn-secondary" onclick="connectDiscord()">🔗 Connect Discord</button>
+                <label class="conn-field-label">Discord Email</label>
+                <input class="conn-input" type="email" id="discord-email-input" placeholder="you@gmail.com">
+                <div class="btn-row" style="margin-top: 12px; gap: 8px; flex-wrap: wrap;">
+                    <button class="btn btn-secondary" onclick="loginPlatformBrowser('discord', 'conn-discord-msg')">🌐 Login with Email / Browser</button>
+                    <button class="btn btn-secondary" onclick="connectDiscord()">🔗 Connect via Email</button>
                     <button class="btn btn-secondary" onclick="disconnectPlatform('discord')">Disconnect</button>
                 </div>
                 <div id="conn-discord-msg" style="font-size: 0.76rem; color: var(--cyan-neon); margin-top: 8px;"></div>
@@ -1322,12 +1323,13 @@
                     <span class="conn-pill off" id="conn-pill-linkedin">OFFLINE</span>
                 </div>
                 <div style="font-size: 0.82rem; color: var(--text-muted);">
-                    Connect your LinkedIn OAuth2 Access Token for profile & inbox sync.
+                    Connect with your LinkedIn Email or 1-click Browser Login (no token needed).
                 </div>
-                <label class="conn-field-label">OAuth2 Access Token</label>
-                <input class="conn-input" type="password" id="linkedin-token-input" placeholder="Paste LinkedIn Access Token...">
-                <div class="btn-row" style="margin-top: 12px; gap: 8px;">
-                    <button class="btn btn-secondary" onclick="connectLinkedIn()">🔗 Connect LinkedIn</button>
+                <label class="conn-field-label">LinkedIn Email</label>
+                <input class="conn-input" type="email" id="linkedin-email-input" placeholder="you@gmail.com">
+                <div class="btn-row" style="margin-top: 12px; gap: 8px; flex-wrap: wrap;">
+                    <button class="btn btn-secondary" onclick="loginPlatformBrowser('linkedin', 'conn-linkedin-msg')">🌐 Login with Email / Browser</button>
+                    <button class="btn btn-secondary" onclick="connectLinkedIn()">🔗 Connect via Email</button>
                     <button class="btn btn-secondary" onclick="disconnectPlatform('linkedin')">Disconnect</button>
                 </div>
                 <div id="conn-linkedin-msg" style="font-size: 0.76rem; color: var(--cyan-neon); margin-top: 8px;"></div>
@@ -1340,14 +1342,15 @@
                     <span class="conn-pill off" id="conn-pill-github">OFFLINE</span>
                 </div>
                 <div style="font-size: 0.82rem; color: var(--text-muted);">
-                    Connect your GitHub username &amp; Personal Access Token for repo, PR, and issue automation.
+                    Connect with your GitHub Email &amp; Username or 1-click Browser Login.
                 </div>
-                <label class="conn-field-label">GitHub Username</label>
+                <label class="conn-field-label">GitHub Email</label>
+                <input class="conn-input" type="email" id="github-email-input" placeholder="you@gmail.com">
+                <label class="conn-field-label">GitHub Username (optional)</label>
                 <input class="conn-input" id="github-user-input" placeholder="e.g. Krushna56">
-                <label class="conn-field-label">Personal Access Token (PAT)</label>
-                <input class="conn-input" type="password" id="github-token-input" placeholder="ghp_...">
-                <div class="btn-row" style="margin-top: 12px; gap: 8px;">
-                    <button class="btn btn-secondary" onclick="connectGitHub()">🔗 Connect GitHub</button>
+                <div class="btn-row" style="margin-top: 12px; gap: 8px; flex-wrap: wrap;">
+                    <button class="btn btn-secondary" onclick="loginPlatformBrowser('github', 'conn-github-msg')">🌐 Login with Email / Browser</button>
+                    <button class="btn btn-secondary" onclick="connectGitHub()">🔗 Connect via Email</button>
                     <button class="btn btn-secondary" onclick="disconnectPlatform('github')">Disconnect</button>
                 </div>
                 <div id="conn-github-msg" style="font-size: 0.76rem; color: var(--cyan-neon); margin-top: 8px;"></div>
@@ -2740,7 +2743,8 @@
                 // Discord
                 const dc = data.discord || {};
                 if (dc.connected) count++;
-                setPill('conn-pill-discord', dc.connected, 'CONNECTED', dc.token_configured ? 'TOKEN SAVED' : 'OFFLINE');
+                setPill('conn-pill-discord', dc.connected, 'CONNECTED', 'OFFLINE');
+                if (dc.email) document.getElementById('discord-email-input').value = dc.email;
 
                 // Calendar
                 const cal = data.calendar || {};
@@ -2750,12 +2754,14 @@
                 // LinkedIn
                 const li = data.linkedin || {};
                 if (li.connected) count++;
-                setPill('conn-pill-linkedin', li.connected, 'CONNECTED', li.token_configured ? 'TOKEN SAVED' : 'OFFLINE');
+                setPill('conn-pill-linkedin', li.connected, 'CONNECTED', 'OFFLINE');
+                if (li.email) document.getElementById('linkedin-email-input').value = li.email;
 
                 // GitHub
                 const gh = data.github || {};
                 if (gh.connected) count++;
                 setPill('conn-pill-github', gh.connected, 'CONNECTED', 'OFFLINE');
+                if (gh.email) document.getElementById('github-email-input').value = gh.email;
                 if (gh.username) document.getElementById('github-user-input').value = gh.username;
 
                 // Social platforms
@@ -2773,13 +2779,13 @@
                                 <div class="card-title">${sp.name}</div>
                                 <span class="conn-pill ${sp.connected ? 'on' : 'off'}">${sp.connected ? 'CONNECTED' : 'NOT SET'}</span>
                             </div>
-                            <label class="conn-field-label">Username / Handle</label>
+                            <label class="conn-field-label">Account Email</label>
+                            <input class="conn-input" type="email" id="sp-email-${key}" value="${(sp.email || '').replace(/"/g, '&quot;')}" placeholder="you@gmail.com">
+                            <label class="conn-field-label">Username / Handle (optional)</label>
                             <input class="conn-input" id="sp-handle-${key}" value="${(sp.handle || '').replace(/"/g, '&quot;')}" placeholder="@username">
-                            <label class="conn-field-label">Profile URL</label>
-                            <input class="conn-input" id="sp-url-${key}" value="${(sp.profile_url || '').replace(/"/g, '&quot;')}" placeholder="https://...">
                             <div class="btn-row" style="margin-top: 12px; gap: 8px; flex-wrap: wrap;">
                                 <button class="btn btn-secondary" onclick="loginSocialPlatform('${key}')">🌐 Open &amp; Login</button>
-                                <button class="btn btn-secondary" onclick="saveSocialPlatform('${key}')">🔗 Save Handle</button>
+                                <button class="btn btn-secondary" onclick="saveSocialPlatform('${key}')">🔗 Connect via Email</button>
                                 <button class="btn btn-secondary" onclick="disconnectPlatform('${key}')">Disconnect</button>
                             </div>
                             <div id="sp-msg-${key}" style="font-size: 0.75rem; color: var(--cyan-neon); margin-top: 6px;"></div>
@@ -2802,12 +2808,13 @@
                             <div class="card-title">${jp.name}</div>
                             <span class="conn-pill ${jp.connected ? 'on' : 'off'}">${jp.connected ? 'CONNECTED' : 'NOT SET'}</span>
                         </div>
-                        <label class="conn-field-label">Profile / Portfolio URL</label>
-                        <input class="conn-input" id="jp-url-${key}" value="${(jp.profile_url || '').replace(/"/g, '&quot;')}" placeholder="https://...">
+                        <label class="conn-field-label">Account Email</label>
+                        <input class="conn-input" type="email" id="jp-email-${key}" value="${(jp.email || '').replace(/"/g, '&quot;')}" placeholder="you@gmail.com">
                         <label class="conn-field-label">Target Role / Keywords</label>
                         <input class="conn-input" id="jp-role-${key}" value="${(jp.target_role || '').replace(/"/g, '&quot;')}" placeholder="e.g. Python AI Engineer">
-                        <div class="btn-row" style="margin-top: 12px; gap: 8px;">
-                            <button class="btn btn-secondary" onclick="saveJobPlatform('${key}')">🔗 Save & Connect</button>
+                        <div class="btn-row" style="margin-top: 12px; gap: 8px; flex-wrap: wrap;">
+                            <button class="btn btn-secondary" onclick="loginPlatformBrowser('${key}', 'jp-msg-${key}')">🌐 Open &amp; Login</button>
+                            <button class="btn btn-secondary" onclick="saveJobPlatform('${key}')">🔗 Connect via Email</button>
                             <button class="btn btn-secondary" onclick="disconnectPlatform('${key}')">Disconnect</button>
                         </div>
                         <div id="jp-msg-${key}" style="font-size: 0.75rem; color: var(--cyan-neon); margin-top: 6px;"></div>
@@ -2929,13 +2936,26 @@
             loadConnections();
         }
 
+        async function loginPlatformBrowser(platform, msgId) {
+            const msg = document.getElementById(msgId);
+            if (msg) msg.innerText = '⏳ Opening browser login window...';
+            try {
+                const res = await authFetch(`/api/connections/browser-login/${platform}`);
+                const data = await res.json();
+                if (msg) msg.innerText = data.message || data.detail || 'Window opened.';
+                loadConnections();
+            } catch (e) {
+                if (msg) msg.innerText = '❌ Failed to open browser login.';
+            }
+        }
+
         async function connectDiscord() {
             const msg = document.getElementById('conn-discord-msg');
-            const token = document.getElementById('discord-token-input').value.trim();
+            const email = document.getElementById('discord-email-input').value.trim();
             const res = await authFetch('/api/connections/connect', {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ platform: 'discord', fields: { bot_token: token } })
+                body: JSON.stringify({ platform: 'discord', fields: { email } })
             });
             const data = await res.json();
             msg.innerText = data.message || data.detail || 'Updated.';
@@ -2944,11 +2964,11 @@
 
         async function connectLinkedIn() {
             const msg = document.getElementById('conn-linkedin-msg');
-            const token = document.getElementById('linkedin-token-input').value.trim();
+            const email = document.getElementById('linkedin-email-input').value.trim();
             const res = await authFetch('/api/connections/connect', {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ platform: 'linkedin', fields: { access_token: token } })
+                body: JSON.stringify({ platform: 'linkedin', fields: { email } })
             });
             const data = await res.json();
             msg.innerText = data.message || data.detail || 'Updated.';
@@ -2957,12 +2977,12 @@
 
         async function connectGitHub() {
             const msg = document.getElementById('conn-github-msg');
+            const email = document.getElementById('github-email-input').value.trim();
             const username = document.getElementById('github-user-input').value.trim();
-            const token = document.getElementById('github-token-input').value.trim();
             const res = await authFetch('/api/connections/connect', {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ platform: 'github', fields: { username, token } })
+                body: JSON.stringify({ platform: 'github', fields: { email, username } })
             });
             const data = await res.json();
             msg.innerText = data.message || data.detail || 'Updated.';
@@ -2970,16 +2990,7 @@
         }
 
         async function loginSocialPlatform(key) {
-            const msg = document.getElementById(`sp-msg-${key}`);
-            if (msg) msg.innerText = '⏳ Opening browser login window...';
-            try {
-                const res = await authFetch(`/api/connections/social/login/${key}`);
-                const data = await res.json();
-                if (msg) msg.innerText = data.message || data.detail || 'Window opened.';
-                loadConnections();
-            } catch (e) {
-                if (msg) msg.innerText = '❌ Failed to open login window.';
-            }
+            return loginPlatformBrowser(key, `sp-msg-${key}`);
         }
 
         async function saveSocialPlatform(key) {
@@ -2989,14 +3000,14 @@
                 body: JSON.stringify({
                     platform: key,
                     fields: {
+                        email: document.getElementById(`sp-email-${key}`).value.trim(),
                         handle: document.getElementById(`sp-handle-${key}`).value.trim(),
-                        profile_url: document.getElementById(`sp-url-${key}`).value.trim(),
                         connected: true,
                     }
                 })
             });
             const data = await res.json();
-            document.getElementById(`sp-msg-${key}`).innerText = data.message || 'Saved.';
+            document.getElementById(`sp-msg-${key}`).innerText = data.message || data.detail || 'Saved.';
             loadConnections();
         }
 
@@ -3007,15 +3018,15 @@
                 body: JSON.stringify({
                     platform: key,
                     fields: {
-                        profile_url: document.getElementById(`jp-url-${key}`).value,
-                        target_role: document.getElementById(`jp-role-${key}`).value,
+                        email: document.getElementById(`jp-email-${key}`).value.trim(),
+                        target_role: document.getElementById(`jp-role-${key}`).value.trim(),
                         connected: true
                     }
                 })
             });
             const data = await res.json();
             const msgEl = document.getElementById(`jp-msg-${key}`);
-            if (msgEl) msgEl.innerText = data.message || 'Saved.';
+            if (msgEl) msgEl.innerText = data.message || data.detail || 'Saved.';
             loadConnections();
         }
 
