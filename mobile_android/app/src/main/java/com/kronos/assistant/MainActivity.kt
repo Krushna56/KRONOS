@@ -852,21 +852,34 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
     private fun loadMobileConnections() {
         val container = findViewById<LinearLayout>(R.id.platformConnectionsContainer) ?: return
         container.removeAllViews()
-        val platforms = listOf(
-            Triple("github", "🐙 GitHub", "https://github.com/login"),
-            Triple("linkedin", "💼 LinkedIn", "https://www.linkedin.com/login"),
-            Triple("discord", "🎮 Discord", "https://discord.com/login"),
-            Triple("instagram", "📸 Instagram", "https://www.instagram.com/"),
-            Triple("twitter_x", "𝕏 X (Twitter)", "https://x.com/i/flow/login"),
-            Triple("reddit", "👽 Reddit", "https://www.reddit.com/login/"),
-            Triple("facebook", "📘 Facebook", "https://www.facebook.com/"),
-            Triple("linkedin_jobs", "💼 LinkedIn Jobs", "https://www.linkedin.com/jobs/"),
-            Triple("naukri", "🚀 Naukri.com", "https://www.naukri.com/nlogin/login"),
-            Triple("indeed", "🔍 Indeed", "https://secure.indeed.com/auth"),
-            Triple("unstop", "🏆 Unstop", "https://unstop.com/auth/login"),
-            Triple("wellfound", "🦄 Wellfound", "https://wellfound.com/login"),
-            Triple("glassdoor", "🏢 Glassdoor", "https://www.glassdoor.com/profile/login_input.htm"),
-            Triple("internshala", "🎓 Internshala", "https://internshala.com/login/user")
+        val sections = listOf(
+            "✉️ EMAIL & WORKSPACE" to listOf(
+                Triple("gmail", "✉️ Gmail", "https://accounts.google.com/ServiceLogin?service=mail"),
+                Triple("calendar", "📅 Google Calendar", "https://calendar.google.com/"),
+                Triple("github", "🐙 GitHub", "https://github.com/login")
+            ),
+            "🌐 SOCIAL MEDIA PLATFORMS" to listOf(
+                Triple("instagram", "📸 Instagram", "https://www.instagram.com/"),
+                Triple("twitter_x", "𝕏 X (Twitter)", "https://x.com/i/flow/login"),
+                Triple("reddit", "👽 Reddit", "https://www.reddit.com/login/"),
+                Triple("facebook", "📘 Facebook", "https://www.facebook.com/"),
+                Triple("linkedin", "💼 LinkedIn", "https://www.linkedin.com/login"),
+                Triple("discord", "🎮 Discord", "https://discord.com/login"),
+                Triple("youtube", "▶️ YouTube", "https://accounts.google.com/ServiceLogin?service=youtube"),
+                Triple("threads", "🧵 Threads", "https://www.threads.net/login"),
+                Triple("snapchat", "👻 Snapchat", "https://accounts.snapchat.com/")
+            ),
+            "🚀 JOB PLATFORMS" to listOf(
+                Triple("linkedin_jobs", "💼 LinkedIn Jobs", "https://www.linkedin.com/jobs/"),
+                Triple("naukri", "🚀 Naukri.com", "https://www.naukri.com/nlogin/login"),
+                Triple("indeed", "🔍 Indeed", "https://secure.indeed.com/auth"),
+                Triple("unstop", "🏆 Unstop", "https://unstop.com/auth/login"),
+                Triple("wellfound", "🦄 Wellfound (AngelList)", "https://wellfound.com/login"),
+                Triple("glassdoor", "🏢 Glassdoor", "https://www.glassdoor.com/profile/login_input.htm"),
+                Triple("internshala", "🎓 Internshala", "https://internshala.com/login/user"),
+                Triple("cutshort", "⚡ Cutshort", "https://cutshort.io/login"),
+                Triple("foundit", "🔎 Foundit (Monster)", "https://www.foundit.in/rio/login")
+            )
         )
 
         lifecycleScope.launch {
@@ -874,124 +887,147 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
             val dp = { v: Int -> (v * resources.displayMetrics.density).toInt() }
             container.removeAllViews()
 
-            for ((key, label, loginUrl) in platforms) {
-                var emailVal = client.getLocalPlatformEmail(key)
-                var isConnected = client.isLocalPlatformConnected(key)
-
-                if (serverStatus != null) {
-                    val obj = when {
-                        serverStatus.has(key) -> serverStatus.optJSONObject(key)
-                        serverStatus.optJSONObject("social_platforms")?.has(key) == true ->
-                            serverStatus.optJSONObject("social_platforms")?.optJSONObject(key)
-                        serverStatus.optJSONObject("job_platforms")?.has(key) == true ->
-                            serverStatus.optJSONObject("job_platforms")?.optJSONObject(key)
-                        else -> null
-                    }
-                    if (obj != null) {
-                        if (obj.optBoolean("connected", false)) isConnected = true
-                        val srvEmail = obj.optString("email", "")
-                        if (srvEmail.isNotBlank()) emailVal = srvEmail
-                    }
-                }
-
-                val card = LinearLayout(this@MainActivity).apply {
-                    orientation = LinearLayout.VERTICAL
-                    setBackgroundResource(R.drawable.bg_kronos_card)
-                    setPadding(dp(14), dp(12), dp(14), dp(12))
-                    layoutParams = LinearLayout.LayoutParams(
-                        LinearLayout.LayoutParams.MATCH_PARENT,
-                        LinearLayout.LayoutParams.WRAP_CONTENT
-                    ).apply { bottomMargin = dp(10) }
-                }
-
-                val header = LinearLayout(this@MainActivity).apply {
-                    orientation = LinearLayout.HORIZONTAL
-                }
-                val tvTitle = TextView(this@MainActivity).apply {
-                    text = label
-                    setTextColor(Color.parseColor("#F0F4FC"))
-                    textSize = 14f
-                    setTypeface(null, Typeface.BOLD)
-                    layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
-                }
-                val tvPill = TextView(this@MainActivity).apply {
-                    text = if (isConnected) "● CONNECTED" else "OFFLINE"
-                    setTextColor(Color.parseColor(if (isConnected) "#00FF88" else "#8290AB"))
-                    textSize = 11f
-                    setTypeface(null, Typeface.BOLD)
-                }
-                header.addView(tvTitle)
-                header.addView(tvPill)
-                card.addView(header)
-
-                val etEmail = EditText(this@MainActivity).apply {
-                    hint = "Account Email (you@gmail.com)"
-                    setText(emailVal)
-                    inputType = InputType.TYPE_TEXT_VARIATION_EMAIL_ADDRESS
-                    setTextColor(Color.parseColor("#FFFFFF"))
-                    setHintTextColor(Color.parseColor("#8290AB"))
-                    setBackgroundResource(R.drawable.bg_kronos_input)
-                    setPadding(dp(10), dp(8), dp(10), dp(8))
-                    textSize = 13f
-                    layoutParams = LinearLayout.LayoutParams(
-                        LinearLayout.LayoutParams.MATCH_PARENT,
-                        LinearLayout.LayoutParams.WRAP_CONTENT
-                    ).apply { topMargin = dp(8) }
-                }
-                card.addView(etEmail)
-
-                val btnRow = LinearLayout(this@MainActivity).apply {
-                    orientation = LinearLayout.HORIZONTAL
-                    layoutParams = LinearLayout.LayoutParams(
-                        LinearLayout.LayoutParams.MATCH_PARENT,
-                        LinearLayout.LayoutParams.WRAP_CONTENT
-                    ).apply { topMargin = dp(8) }
-                }
-                val btnLogin = Button(this@MainActivity).apply {
-                    text = "🌐 Login"
-                    textSize = 11f
+            for ((sectionTitle, platforms) in sections) {
+                val tvSection = TextView(this@MainActivity).apply {
+                    text = sectionTitle
                     setTextColor(Color.parseColor("#00F0FF"))
-                    setBackgroundColor(Color.parseColor("#1E293B"))
-                    setOnClickListener {
-                        startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(loginUrl)))
+                    textSize = 12f
+                    setTypeface(null, Typeface.BOLD)
+                    layoutParams = LinearLayout.LayoutParams(
+                        LinearLayout.LayoutParams.MATCH_PARENT,
+                        LinearLayout.LayoutParams.WRAP_CONTENT
+                    ).apply {
+                        topMargin = dp(10)
+                        bottomMargin = dp(6)
                     }
                 }
-                val btnConnect = Button(this@MainActivity).apply {
-                    text = "🔗 Connect"
-                    textSize = 11f
-                    setTextColor(Color.parseColor("#000000"))
-                    setBackgroundColor(Color.parseColor("#00F0FF"))
-                    setOnClickListener {
-                        val em = etEmail.text.toString().trim()
-                        if (em.isBlank() || !em.contains("@")) {
-                            Toast.makeText(this@MainActivity, "Enter a valid email first.", Toast.LENGTH_SHORT).show()
-                            return@setOnClickListener
+                container.addView(tvSection)
+
+                for ((key, label, loginUrl) in platforms) {
+                    var emailVal = client.getLocalPlatformEmail(key)
+                    var isConnected = client.isLocalPlatformConnected(key)
+
+                    if (serverStatus != null) {
+                        val obj = when {
+                            key == "gmail" && serverStatus.has("email") -> serverStatus.optJSONObject("email")
+                            serverStatus.has(key) -> serverStatus.optJSONObject(key)
+                            serverStatus.optJSONObject("social_platforms")?.has(key) == true ->
+                                serverStatus.optJSONObject("social_platforms")?.optJSONObject(key)
+                            serverStatus.optJSONObject("job_platforms")?.has(key) == true ->
+                                serverStatus.optJSONObject("job_platforms")?.optJSONObject(key)
+                            else -> null
                         }
-                        lifecycleScope.launch {
-                            val res = client.connectPlatformViaEmail(key, em)
-                            Toast.makeText(this@MainActivity, res, Toast.LENGTH_SHORT).show()
-                            loadMobileConnections()
-                        }
-                    }
-                }
-                val btnDisconnect = Button(this@MainActivity).apply {
-                    text = "✖"
-                    textSize = 11f
-                    setTextColor(Color.parseColor("#FF6B6B"))
-                    setBackgroundColor(Color.parseColor("#1E293B"))
-                    setOnClickListener {
-                        lifecycleScope.launch {
-                            val res = client.disconnectPlatform(key)
-                            Toast.makeText(this@MainActivity, res, Toast.LENGTH_SHORT).show()
-                            loadMobileConnections()
+                        if (obj != null) {
+                            if (obj.optBoolean("connected", false)) isConnected = true
+                            val srvEmail = obj.optString("email", obj.optString("gmail_account", ""))
+                            if (srvEmail.isNotBlank()) emailVal = srvEmail
                         }
                     }
+
+                    val card = LinearLayout(this@MainActivity).apply {
+                        orientation = LinearLayout.VERTICAL
+                        setBackgroundResource(R.drawable.bg_kronos_card)
+                        setPadding(dp(14), dp(12), dp(14), dp(12))
+                        layoutParams = LinearLayout.LayoutParams(
+                            LinearLayout.LayoutParams.MATCH_PARENT,
+                            LinearLayout.LayoutParams.WRAP_CONTENT
+                        ).apply { bottomMargin = dp(10) }
+                    }
+
+                    val header = LinearLayout(this@MainActivity).apply {
+                        orientation = LinearLayout.HORIZONTAL
+                    }
+                    val tvTitle = TextView(this@MainActivity).apply {
+                        text = label
+                        setTextColor(Color.parseColor("#F0F4FC"))
+                        textSize = 14f
+                        setTypeface(null, Typeface.BOLD)
+                        layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+                    }
+                    val tvPill = TextView(this@MainActivity).apply {
+                        text = if (isConnected) "● CONNECTED" else "OFFLINE"
+                        setTextColor(Color.parseColor(if (isConnected) "#00FF88" else "#8290AB"))
+                        textSize = 11f
+                        setTypeface(null, Typeface.BOLD)
+                    }
+                    header.addView(tvTitle)
+                    header.addView(tvPill)
+                    card.addView(header)
+
+                    val etEmail = EditText(this@MainActivity).apply {
+                        hint = "Account Email (you@gmail.com)"
+                        setText(emailVal)
+                        inputType = InputType.TYPE_TEXT_VARIATION_EMAIL_ADDRESS
+                        setTextColor(Color.parseColor("#FFFFFF"))
+                        setHintTextColor(Color.parseColor("#8290AB"))
+                        setBackgroundResource(R.drawable.bg_kronos_input)
+                        setPadding(dp(10), dp(8), dp(10), dp(8))
+                        textSize = 13f
+                        layoutParams = LinearLayout.LayoutParams(
+                            LinearLayout.LayoutParams.MATCH_PARENT,
+                            LinearLayout.LayoutParams.WRAP_CONTENT
+                        ).apply { topMargin = dp(8) }
+                    }
+                    card.addView(etEmail)
+
+                    val btnRow = LinearLayout(this@MainActivity).apply {
+                        orientation = LinearLayout.HORIZONTAL
+                        layoutParams = LinearLayout.LayoutParams(
+                            LinearLayout.LayoutParams.MATCH_PARENT,
+                            LinearLayout.LayoutParams.WRAP_CONTENT
+                        ).apply { topMargin = dp(8) }
+                    }
+                    val resolvedLoginUrl = if (key == "calendar" && client.serverUrl.isNotBlank()) {
+                        "${client.serverUrl}/api/calendar/auth"
+                    } else {
+                        loginUrl
+                    }
+                    val btnLogin = Button(this@MainActivity).apply {
+                        text = "🌐 Login"
+                        textSize = 11f
+                        setTextColor(Color.parseColor("#00F0FF"))
+                        setBackgroundColor(Color.parseColor("#1E293B"))
+                        setOnClickListener {
+                            startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(resolvedLoginUrl)))
+                        }
+                    }
+                    val btnConnect = Button(this@MainActivity).apply {
+                        text = "🔗 Connect"
+                        textSize = 11f
+                        setTextColor(Color.parseColor("#000000"))
+                        setBackgroundColor(Color.parseColor("#00F0FF"))
+                        setOnClickListener {
+                            val em = etEmail.text.toString().trim()
+                            if (em.isBlank() || !em.contains("@")) {
+                                Toast.makeText(this@MainActivity, "Enter a valid email first.", Toast.LENGTH_SHORT).show()
+                                return@setOnClickListener
+                            }
+                            lifecycleScope.launch {
+                                val res = client.connectPlatformViaEmail(key, em)
+                                Toast.makeText(this@MainActivity, res, Toast.LENGTH_SHORT).show()
+                                loadMobileConnections()
+                            }
+                        }
+                    }
+                    val btnDisconnect = Button(this@MainActivity).apply {
+                        text = "✖"
+                        textSize = 11f
+                        setTextColor(Color.parseColor("#FF6B6B"))
+                        setBackgroundColor(Color.parseColor("#1E293B"))
+                        setOnClickListener {
+                            lifecycleScope.launch {
+                                val res = client.disconnectPlatform(key)
+                                Toast.makeText(this@MainActivity, res, Toast.LENGTH_SHORT).show()
+                                loadMobileConnections()
+                            }
+                        }
+                    }
+                    btnRow.addView(btnLogin, LinearLayout.LayoutParams(0, dp(38), 1f).apply { marginEnd = dp(6) })
+                    btnRow.addView(btnConnect, LinearLayout.LayoutParams(0, dp(38), 1f).apply { marginEnd = dp(6) })
+                    btnRow.addView(btnDisconnect, LinearLayout.LayoutParams(dp(44), dp(38)))
+                    card.addView(btnRow)
+                    container.addView(card)
                 }
-                btnRow.addView(btnLogin, LinearLayout.LayoutParams(0, dp(38), 1f).apply { marginEnd = dp(6) })
-                btnRow.addView(btnConnect, LinearLayout.LayoutParams(0, dp(38), 1f).apply { marginEnd = dp(6) })
-                btnRow.addView(btnDisconnect, LinearLayout.LayoutParams(dp(44), dp(38)))
-                card.addView(btnRow)
-                container.addView(card)
             }
         }
     }
