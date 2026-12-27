@@ -20,7 +20,7 @@ import re
 from typing import Dict, List, Optional, Tuple
 
 from app.core.logger import logger
-from app.services.conversation_memory import conversation_memory
+from app.services.conversation_memory import get_conversation_memory
 
 MEMORIES_BACKUP_DIR = Path(__file__).resolve().parents[2] / "data" / "memories"
 
@@ -77,12 +77,13 @@ class RankedMemory:
     updated_at: Optional[str] = None
 
 
-def _user_backup_path(user_id: Optional[int]) -> Path:
-    scope = f"user_{user_id}" if user_id is not None else "anon"
-    return MEMORIES_BACKUP_DIR / f"{scope}.json"
+def _user_backup_path(user_id: int) -> Path:
+    return MEMORIES_BACKUP_DIR / f"user_{user_id}.json"
 
 
 def _load_local_memories(user_id: Optional[int]) -> List[Dict[str, str]]:
+    if user_id is None:
+        return []
     path = _user_backup_path(user_id)
     if not path.exists():
         return []
@@ -94,7 +95,9 @@ def _load_local_memories(user_id: Optional[int]) -> List[Dict[str, str]]:
 
 
 def _save_local_memory(user_id: Optional[int], key: str, value: str, category: str) -> bool:
-    """Save to user-isolated local backup. Returns True if new or changed, False if duplicate."""
+    """Best-effort backup to user-isolated local JSON (disabled for unauthenticated users)."""
+    if user_id is None:
+        return False
     try:
         path = _user_backup_path(user_id)
         path.parent.mkdir(parents=True, exist_ok=True)
@@ -103,7 +106,7 @@ def _save_local_memory(user_id: Optional[int], key: str, value: str, category: s
         for item in items:
             if item.get("key") == key:
                 if item.get("value", "").strip().lower() == value.strip().lower():
-                    return False  # Exact duplicate — skip write
+                    return False
                 item["value"] = value
                 item["category"] = category
                 item["updated_at"] = now
@@ -151,7 +154,8 @@ class InputContextRouter:
             else "laptop"
         )
 
-        turns = conversation_memory.get_window() if is_direct else []
+        conv_mem = get_conversation_memory(user_id)
+        turns = conv_mem.get_window() if is_direct else []
         ctx_parts: List[str] = []
         if extra_context and extra_context.strip():
             ctx_parts.append(extra_context.strip())
@@ -197,53 +201,57 @@ class MemoryRetrievalEngine:
         user_id: Optional[int],
         limit: int = 6,
     ) -> List[RankedMemory]:
+        # Persistent memory is strictly disabled for unauthenticated users.
+        if user_id is None:
+            return []
+
         candidates: List[RankedMemory] = []
         pg_ok = False
 
         # 1. Optional Redis cache check for authenticated users (versioned to prevent stale hits)
         cache_key = None
-        if user_id is not None:
-            try:
-                from app.memory.service import _get_cache_version
-                from app.services.memory.redis_client import redis_client
-                ver = await _get_cache_version(user_id)
-                q_hash = hashlib.sha1((query or "").strip().lower().encode("utf-8")).hexdigest()[:16]
-                cache_key = f"mem_search:{user_id}:v{ver}:{limit}:{q_hash}"
-                cached_raw = await asyncio.wait_for(redis_client.get(cache_key), timeout=0.4)
-                if cached_raw:
-                    cached_items = json.loads(cached_raw)
-                    return [RankedMemory(**item) for item in cached_items]
-            except Exception:
-                cache_key = None
+        try:
+            from app.memory.service import _get_cache_version
+            from app.services.memory.redis_client import redis_client
+            ver = await _get_cache_version(user_id)
+            q_hash = hashlib.sha1((query or "").strip().lower().encode("utf-8")).hexdigest()[:16]
+            cache_key = f"mem_search:{user_id}:v{ver}:{limit}:{q_hash}"
+            cached_raw = await asyncio.wait_for(redis_client.get(cache_key), timeout=0.4)
+            if cached_raw:
+                cached_items = json.loads(cached_raw)
+                return [RankedMemory(**item) for item in cached_items]
+        except Exception:
+            cache_key = None
 
-        # 2. Primary persistent store: PostgreSQL + pgvector (only for authenticated user_id)
-        if user_id is not None:
-            try:
-                from app.db.session import AsyncSessionLocal
-                from app.memory.retrieval import retrieve_similar_memories
+        # 2. Primary persistent store: PostgreSQL + pgvector with actual cosine similarity scores
+        try:
+            from app.db.session import AsyncSessionLocal
+            from app.memory.retrieval import retrieve_similar_memories_with_scores
 
-                async def _query_pg():
-                    async with AsyncSessionLocal() as db:
-                        return await retrieve_similar_memories(db, user_id=user_id, query=query, limit=limit)
-
-                entries = await asyncio.wait_for(_query_pg(), timeout=1.5)
-                pg_ok = True
-                for idx, entry in enumerate(entries):
-                    upd = entry.updated_at.isoformat() if getattr(entry, "updated_at", None) else None
-                    candidates.append(
-                        RankedMemory(
-                            key=entry.key,
-                            value=entry.value,
-                            category=entry.category or "general",
-                            source="pgvector",
-                            score=round(1.0 - (idx * 0.08), 3),
-                            updated_at=upd,
-                        )
+            async def _query_pg():
+                async with AsyncSessionLocal() as db:
+                    return await retrieve_similar_memories_with_scores(
+                        db, user_id=user_id, query=query, limit=limit
                     )
-            except Exception as exc:
-                logger.debug(f"[MemoryRetrievalEngine] pgvector unavailable/skipped: {exc}")
 
-        # 3. User-isolated local backup (always queried for anon, or fallback when pgvector returned nothing/offline)
+            scored_entries = await asyncio.wait_for(_query_pg(), timeout=2.0)
+            pg_ok = True
+            for entry, similarity in scored_entries:
+                upd = entry.updated_at.isoformat() if getattr(entry, "updated_at", None) else None
+                candidates.append(
+                    RankedMemory(
+                        key=entry.key,
+                        value=entry.value,
+                        category=entry.category or "general",
+                        source="pgvector",
+                        score=similarity,
+                        updated_at=upd,
+                    )
+                )
+        except Exception as exc:
+            logger.debug(f"[MemoryRetrievalEngine] pgvector unavailable/skipped: {exc}")
+
+        # 3. User-isolated local backup (only used if pgvector failed or returned empty)
         if not pg_ok or not candidates:
             for item in _load_local_memories(user_id):
                 k = item.get("key", "")
@@ -269,8 +277,9 @@ class MemoryRetrievalEngine:
             except Exception:
                 pass
 
-        # 5. Conversation archive keyword hits (separate from long-term memory)
-        for turn in conversation_memory.search_archive(query, top_k=3):
+        # 5. User-scoped conversation archive keyword hits (separate from long-term memory)
+        conv_mem = get_conversation_memory(user_id)
+        for turn in conv_mem.search_archive(query, top_k=3):
             candidates.append(
                 RankedMemory(
                     key=f"past_{turn.get('role', 'user')}",
@@ -344,6 +353,10 @@ class MemoryExtractor:
         channel: str = "chat",
         user_id: Optional[int] = None,
     ) -> int:
+        # Persistent memory extraction is disabled for unauthenticated users.
+        if user_id is None:
+            return 0
+
         try:
             facts = self.extract_candidates(user_input)
             if not facts:
@@ -351,22 +364,25 @@ class MemoryExtractor:
 
             saved_count = 0
             for key, value, category in facts:
-                changed = _save_local_memory(user_id, key, value, category)
-                if not changed:
-                    continue
-                saved_count += 1
-                if user_id is not None:
-                    try:
-                        from app.db.session import AsyncSessionLocal
-                        from app.memory.service import save_memory
+                pg_saved = False
+                # 1. Persist to PostgreSQL + pgvector independently of local backup
+                try:
+                    from app.db.session import AsyncSessionLocal
+                    from app.memory.service import save_memory
 
-                        async def _persist_pg():
-                            async with AsyncSessionLocal() as db:
-                                await save_memory(db, user_id=user_id, key=key, value=value, category=category)
+                    async def _persist_pg():
+                        async with AsyncSessionLocal() as db:
+                            await save_memory(db, user_id=user_id, key=key, value=value, category=category)
 
-                        await asyncio.wait_for(_persist_pg(), timeout=2.0)
-                    except Exception as exc:
-                        logger.debug(f"[MemoryExtractor] pgvector persist skipped ({key}): {exc}")
+                    await asyncio.wait_for(_persist_pg(), timeout=2.5)
+                    pg_saved = True
+                except Exception as exc:
+                    logger.debug(f"[MemoryExtractor] pgvector persist skipped ({key}): {exc}")
+
+                # 2. Best-effort local backup mirror (independent of PG result)
+                backup_saved = _save_local_memory(user_id, key, value, category)
+                if pg_saved or backup_saved:
+                    saved_count += 1
 
             return saved_count
         except Exception as exc:
@@ -412,7 +428,8 @@ class IntelligencePipeline:
 
         system_prompt = base_persona_prompt
         if routed.is_direct_user_channel:
-            system_prompt += "\n" + conversation_memory.build_memory_directive(user_input)
+            conv_mem = get_conversation_memory(user_id)
+            system_prompt += "\n" + conv_mem.build_memory_directive(user_input)
             if ranked_memories:
                 mem_lines = "\n".join(
                     f"- [{m.category}/{m.source}] {m.key}: {m.value}"

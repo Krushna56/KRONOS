@@ -10,7 +10,13 @@ from fastapi.testclient import TestClient
 from app.auth.jwt_bearer import get_current_user, get_optional_current_user
 from app.db.session import get_db
 from app.main import app
+from app.memory.retrieval import retrieve_similar_memories_with_scores
 from app.memory.service import delete_memory, get_memory_by_id, save_memory, update_memory
+from app.services.conversation_memory import (
+    CONVERSATIONS_DIR,
+    get_conversation_memory,
+    reset_conversation_memory_cache,
+)
 from app.services.intelligence_pipeline import (
     IntelligencePipeline,
     MemoryRelevanceRanker,
@@ -250,5 +256,126 @@ def test_both_chat_endpoints_use_pipeline_and_user_context():
                 assert r2.status_code == 200
                 assert mock_prep.await_count >= 2
                 assert mock_prep.await_args.kwargs["user_id"] == 77
+    finally:
+        app.dependency_overrides.clear()
+
+
+def test_user_scoped_conversation_memory_and_no_anon_persistence(tmp_path):
+    """Conversation history/archive are user-scoped, and unauthenticated users have no persistent memory."""
+    reset_conversation_memory_cache()
+    with (
+        patch("app.services.conversation_memory.CONVERSATIONS_DIR", tmp_path),
+        patch("app.services.intelligence_pipeline.MEMORIES_BACKUP_DIR", tmp_path),
+    ):
+        mem_1 = get_conversation_memory(1)
+        mem_2 = get_conversation_memory(2)
+        mem_1.add_turn("user", "User 1 secret topic: Quantum", channel="chat")
+        mem_2.add_turn("user", "User 2 topic: Cooking", channel="chat")
+
+        assert any("Quantum" in t["content"] for t in mem_1.get_window())
+        assert not any("Quantum" in t["content"] for t in mem_2.get_window())
+
+        # Unauthenticated memory is strictly ephemeral and never persisted
+        mem_anon = get_conversation_memory(None)
+        assert mem_anon.ephemeral is True
+        mem_anon.add_turn("user", "Anon ephemeral message", channel="chat")
+        assert not (tmp_path / "anon.json").exists()
+
+        pipe = IntelligencePipeline()
+
+        async def _run():
+            saved_anon = await pipe.extractor.extract_and_persist(
+                "remember that my anon secret is 1234", "Ok", user_id=None
+            )
+            assert saved_anon == 0
+            ret_anon = await pipe.retriever.retrieve("anon secret", user_id=None)
+            assert ret_anon == []
+
+        asyncio.run(_run())
+    reset_conversation_memory_cache()
+
+
+def test_pg_persistence_independent_of_local_backup(tmp_path):
+    """PostgreSQL persistence runs even if local backup fails."""
+    with patch("app.services.intelligence_pipeline.MEMORIES_BACKUP_DIR", tmp_path):
+        pipe = IntelligencePipeline()
+
+        async def _run():
+            with (
+                patch("app.services.intelligence_pipeline._save_local_memory", return_value=False),
+                patch("app.memory.service.save_memory", new=AsyncMock()) as mock_pg_save,
+                patch("app.db.session.AsyncSessionLocal", return_value=MagicMock(__aenter__=AsyncMock(return_value=MagicMock()), __aexit__=AsyncMock(return_value=False))),
+            ):
+                count = await pipe.extractor.extract_and_persist(
+                    "remember that my deployment target is AWS",
+                    "Noted.",
+                    user_id=88,
+                )
+                assert count == 1
+                mock_pg_save.assert_awaited_once()
+                assert mock_pg_save.await_args.kwargs["user_id"] == 88
+
+        asyncio.run(_run())
+
+
+def test_actual_pgvector_similarity_scores_used():
+    """retrieve_similar_memories_with_scores converts pgvector cosine distance to similarity."""
+    e1 = SimpleNamespace(id=1, key="k1", value="v1", category="goal", updated_at=datetime.now(timezone.utc))
+    e2 = SimpleNamespace(id=2, key="k2", value="v2", category="note", updated_at=datetime.now(timezone.utc))
+    fake_db = MagicMock()
+    fake_db.execute = AsyncMock(return_value=MagicMock(all=MagicMock(return_value=[(e1, 0.12), (e2, 0.45)])))
+
+    async def _run():
+        with patch("app.memory.retrieval.generate_embedding", return_value=[0.1] * 384):
+            scored = await retrieve_similar_memories_with_scores(fake_db, user_id=5, query="goal", limit=5)
+            assert scored[0][0].key == "k1" and scored[0][1] == 0.88
+            assert scored[1][0].key == "k2" and scored[1][1] == 0.55
+
+    asyncio.run(_run())
+
+
+def test_conversation_based_chat_endpoint_uses_pipeline():
+    """POST /api/chat/conversations/{id}/messages uses clone_engine + user_id instead of placeholder."""
+    fake_conv = SimpleNamespace(id=11, user_id=33, title="Test Conv")
+    fake_history = [SimpleNamespace(sender="user", content="Previous message")]
+    fake_db = MagicMock()
+    fake_db.execute = AsyncMock(
+        side_effect=[
+            MagicMock(scalars=MagicMock(return_value=MagicMock(first=MagicMock(return_value=fake_conv)))),
+            MagicMock(scalars=MagicMock(return_value=MagicMock(all=MagicMock(return_value=fake_history)))),
+        ]
+    )
+    fake_db.add = MagicMock()
+    fake_db.commit = AsyncMock()
+
+    counter = {"n": 0}
+    def _refresh(obj):
+        counter["n"] += 1
+        obj.id = counter["n"]
+        obj.created_at = datetime.now(timezone.utc)
+
+    fake_db.refresh = AsyncMock(side_effect=_refresh)
+
+    async def _override_db():
+        yield fake_db
+
+    app.dependency_overrides[get_current_user] = lambda: SimpleNamespace(id=33, username="krushna")
+    app.dependency_overrides[get_db] = _override_db
+    try:
+        client = TestClient(app)
+        with (
+            patch("app.api.routes.chat.select", return_value=MagicMock()),
+            patch("app.api.routes.chat.ChatMessage", side_effect=lambda **kw: SimpleNamespace(**kw)),
+            patch.object(
+                __import__("app.persona.clone_engine", fromlist=["clone_engine"]).clone_engine,
+                "generate_reply",
+                new=AsyncMock(return_value="Real AI reply from pipeline, sir."),
+            ) as mock_gen,
+        ):
+            resp = client.post("/api/chat/conversations/11/messages", json={"content": "Hello KRONOS"})
+            assert resp.status_code == 200, resp.text
+            mock_gen.assert_awaited_once()
+            assert mock_gen.await_args.kwargs["user_id"] == 33
+            assert mock_gen.await_args.kwargs["channel"] == "chat"
     finally:
         app.dependency_overrides.clear()

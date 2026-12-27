@@ -182,14 +182,25 @@ async def post_message(
     await db.refresh(user_message)
 
     # ============================================
-    # AI RESPONSE PLACEHOLDER
+    # GENERATE AI RESPONSE VIA UNIFIED PIPELINE
     # ============================================
+    hist_result = await db.execute(
+        select(ChatMessage)
+        .where(ChatMessage.conversation_id == conversation_id)
+        .order_by(ChatMessage.created_at.desc())
+        .limit(10)
+    )
+    recent_msgs = list(reversed(hist_result.scalars().all()))
+    conv_context = "\n".join(
+        f"{m.sender}: {m.content}" for m in recent_msgs[:-1]
+    )
 
-    ai_response_content = (
-        f"Thank you for your message: "
-        f"'{msg_in.content}'. "
-        f"As your Phase 1 personal AI assistant, "
-        f"I am fully integrated with your postgres database!"
+    ai_response_content = await clone_engine.generate_reply(
+        incoming_message=msg_in.content,
+        channel="chat",
+        caller_name=current_user.username,
+        context=conv_context or None,
+        user_id=current_user.id,
     )
 
     # ============================================
@@ -398,9 +409,11 @@ async def ask_clone_stream(
         )
 
         if gemini_key:
+            from app.services.conversation_memory import get_conversation_memory
+            conv_mem = get_conversation_memory(active_user_id)
             payload = {
                 "systemInstruction": {"parts": [{"text": system}]},
-                "contents": conversation_memory.build_gemini_contents(user_prompt),
+                "contents": conv_mem.build_gemini_contents(user_prompt),
                 "generationConfig": {"temperature": 0.8, "maxOutputTokens": 2048}
             }
             models_to_try = [
@@ -439,8 +452,10 @@ async def ask_clone_stream(
                                 final_text = buffer.strip()
                                 if final_text:
                                     ch = request.channel or "voice"
-                                    conversation_memory.add_turn("user", request.message, channel=ch)
-                                    conversation_memory.add_turn("model", final_text, channel=ch)
+                                    from app.services.conversation_memory import get_conversation_memory
+                                    conv_mem = get_conversation_memory(active_user_id)
+                                    conv_mem.add_turn("user", request.message, channel=ch)
+                                    conv_mem.add_turn("model", final_text, channel=ch)
                                     intelligence_pipeline.schedule_extraction(
                                         request.message, final_text, channel=ch, user_id=active_user_id
                                     )

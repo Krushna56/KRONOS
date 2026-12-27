@@ -13,7 +13,7 @@ import httpx
 
 from app.persona.style_profile import StyleProfile
 from app.persona.tone_analyzer import ToneAnalyzer
-from app.services.conversation_memory import conversation_memory
+from app.services.conversation_memory import conversation_memory, get_conversation_memory
 
 logger = logging.getLogger(__name__)
 
@@ -30,9 +30,11 @@ class CloneEngine:
         self._memory = conversation_memory
         self._history: List[Dict[str, str]] = self._memory.recent
 
-    def _add_to_history(self, role: str, content: str, channel: str = "chat") -> None:
-        self._memory.add_turn(role, content, channel=channel)
-        self._history = self._memory.recent
+    def _add_to_history(self, role: str, content: str, channel: str = "chat", user_id: Optional[int] = None) -> None:
+        mem = get_conversation_memory(user_id)
+        mem.add_turn(role, content, channel=channel)
+        if user_id is None:
+            self._history = mem.recent
 
     def update_profile_from_history(self, messages: List[str]) -> None:
         """Recalibrate persona profile using latest messages."""
@@ -188,8 +190,8 @@ class CloneEngine:
 
         def _record_if_direct(user_msg: str, model_msg: str) -> None:
             if is_direct_user_channel:
-                self._add_to_history("user", user_msg, channel=channel)
-                self._add_to_history("model", model_msg, channel=channel)
+                self._add_to_history("user", user_msg, channel=channel, user_id=user_id)
+                self._add_to_history("model", model_msg, channel=channel, user_id=user_id)
                 intelligence_pipeline.schedule_extraction(
                     user_msg, model_msg, channel=channel, user_id=user_id
                 )
@@ -204,6 +206,7 @@ class CloneEngine:
                     user_prompt,
                     gemini_api_key,
                     use_history=is_direct_user_channel,
+                    user_id=user_id,
                 )
                 if reply:
                     _record_if_direct(incoming_message, reply)
@@ -239,12 +242,13 @@ class CloneEngine:
         return reply
 
     async def _call_gemini(
-        self, system: str, user: str, api_key: str, use_history: bool = True
+        self, system: str, user: str, api_key: str, use_history: bool = True, user_id: Optional[int] = None
     ) -> Optional[str]:
         try:
             # Build full 20-turn sliding context window for direct user chat, or single turn for external contacts
+            mem = get_conversation_memory(user_id)
             contents = (
-                self._memory.build_gemini_contents(user)
+                mem.build_gemini_contents(user)
                 if use_history
                 else [{"role": "user", "parts": [{"text": user}]}]
             )
