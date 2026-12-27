@@ -149,9 +149,93 @@
             max-width: 1700px;
             margin: 0 auto;
             display: grid;
-            grid-template-columns: 320px 1fr 360px;
+            grid-template-columns: 1fr 360px;
             gap: 18px;
             height: calc(100vh - 64px);
+        }
+
+        /* Interactive Chat Actions, Editable Code & Email Modal */
+        .msg-actions {
+            display: flex;
+            flex-wrap: wrap;
+            gap: 6px;
+            margin-top: 8px;
+            padding-top: 6px;
+            border-top: 1px solid rgba(255, 255, 255, 0.08);
+        }
+        .msg-action-btn {
+            background: rgba(30, 41, 59, 0.9);
+            border: 1px solid rgba(0, 240, 255, 0.25);
+            color: #e2e8f0;
+            font-size: 0.72rem;
+            padding: 4px 10px;
+            border-radius: 6px;
+            cursor: pointer;
+            font-family: var(--font-mono);
+            transition: all 0.2s ease;
+        }
+        .msg-action-btn:hover {
+            border-color: var(--cyan-neon);
+            color: var(--cyan-neon);
+        }
+        .msg-action-btn.primary {
+            background: rgba(0, 255, 136, 0.16);
+            border-color: rgba(0, 255, 136, 0.5);
+            color: #00ff88;
+        }
+        .code-block-wrap {
+            margin: 8px 0;
+            background: #050811;
+            border: 1px solid rgba(0, 240, 255, 0.25);
+            border-radius: 8px;
+            overflow: hidden;
+        }
+        .code-block-header {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            padding: 4px 10px;
+            background: rgba(0, 240, 255, 0.08);
+            font-family: var(--font-mono);
+            font-size: 0.7rem;
+            color: var(--cyan-neon);
+        }
+        .code-editor, .msg-inline-editor {
+            width: 100%;
+            min-height: 90px;
+            background: #050811;
+            color: #00f0ff;
+            border: none;
+            outline: none;
+            padding: 10px;
+            font-family: var(--font-mono);
+            font-size: 0.78rem;
+            resize: vertical;
+            line-height: 1.45;
+        }
+        .msg-inline-editor {
+            color: #f0f4fc;
+            border: 1px solid rgba(0, 240, 255, 0.35);
+            border-radius: 8px;
+            margin-top: 6px;
+        }
+        .history-list {
+            display: flex;
+            flex-direction: column;
+            gap: 8px;
+            max-height: 280px;
+            overflow-y: auto;
+        }
+        .history-item {
+            background: rgba(255, 255, 255, 0.03);
+            border: 1px solid rgba(255, 255, 255, 0.07);
+            border-radius: 10px;
+            padding: 8px 10px;
+            cursor: pointer;
+            transition: border-color 0.2s;
+        }
+        .history-item:hover {
+            border-color: var(--cyan-neon);
         }
 
         .card {
@@ -855,6 +939,12 @@
             <button class="nav-item active" id="nav-dashboard" onclick="switchView('dashboard')">
                 <span>🏠 Mission Control</span>
             </button>
+            <button class="nav-item" id="nav-robot" onclick="switchView('robot')">
+                <span>🤖 Mini Robot</span>
+            </button>
+            <button class="nav-item" id="nav-twilio" onclick="switchView('twilio')">
+                <span>📞 Twilio Call Agent</span>
+            </button>
             <button class="nav-item" id="nav-connections" onclick="switchView('connections')">
                 <span>🔌 Connections</span>
                 <span class="nav-badge" id="nav-conn-count">0</span>
@@ -872,44 +962,7 @@
         <div class="workspace-area">
     <!-- Main Content (Mission Control View) -->
     <main id="view-dashboard">
-        <!-- LEFT PANEL: Mini Robot Hardware & Telemetry -->
-        <div style="display: flex; flex-direction: column; gap: 24px;">
-            <div class="card">
-                <div class="card-header">
-                    <div class="card-title">🤖 Mini Robot Status</div>
-                    <div class="card-badge" id="badge-robot-mode">ESP32 / PI</div>
-                </div>
-
-                <div class="stat-grid">
-                    <div class="stat-card">
-                        <div class="stat-label">Battery Level</div>
-                        <div class="stat-value"><span id="val-battery">94</span><span class="stat-unit">%</span></div>
-                    </div>
-                    <div class="stat-card">
-                        <div class="stat-label">Audio Bus Latency</div>
-                        <div class="stat-value">18<span class="stat-unit">ms</span></div>
-                    </div>
-                    <div class="stat-card">
-                        <div class="stat-label">VAD Engine</div>
-                        <div class="stat-value">RMS<span class="stat-unit">Adaptive</span></div>
-                    </div>
-                    <div class="stat-card">
-                        <div class="stat-label">Active Workers</div>
-                        <div class="stat-value">3<span class="stat-unit">threads</span></div>
-                    </div>
-                </div>
-
-                <div class="card-title" style="margin-top: 10px; font-size: 0.8rem;">Physical Actions</div>
-                <div class="action-grid">
-                    <button class="btn-action" onclick="triggerAction('nod')">🙂 Nod Head</button>
-                    <button class="btn-action" onclick="triggerAction('blink')">💡 Blink LEDs</button>
-                    <button class="btn-action" onclick="triggerAction('look_left')">👈 Look Left</button>
-                    <button class="btn-action" onclick="triggerAction('look_right')">👉 Look Right</button>
-                </div>
-            </div>
-        </div>
-
-        <!-- CENTER PANEL: Arc Reactor Visualizer & Live Hearing -->
+        <!-- CENTER/MAIN PANEL: Arc Reactor Visualizer & Live Hearing -->
         <div class="card" style="align-items: center; height: 100%; min-height: 0;">
             <div class="card-header" style="width: 100%; display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 8px;">
                 <div class="card-title">🎙️ Hearing & Voice Loop</div>
@@ -980,52 +1033,19 @@
             </div>
         </div>
 
-        <!-- RIGHT PANEL: Telephony Call Agent & Omnichannel Messages -->
+        <!-- RIGHT PANEL: Home Chat History & Omnichannel Messages -->
         <div style="display: flex; flex-direction: column; gap: 18px; min-height: 0; overflow-y: auto;">
-            <!-- Telephony Live Call Card -->
-            <div class="card">
+            <!-- Home Screen Chat History Card -->
+            <div class="card" id="chat-history-card">
                 <div class="card-header">
-                    <div class="card-title">📞 Telephony Call Agent</div>
-                    <div class="card-badge" id="telephony-badge">OFFLINE</div>
-                </div>
-
-                <div class="call-card" id="call-card-box">
-                    <div class="call-header">
-                        <div>
-                            <div class="caller-id" id="caller-name">No active calls</div>
-                            <div style="font-size: 0.72rem; color: var(--text-muted);">Twilio Inbound Stream</div>
-                        </div>
-                        <span class="call-status-badge" id="call-status">STANDBY</span>
-                    </div>
-                    <div style="font-size: 0.8rem; color: #cbd5e1; margin-top: 8px;" id="call-preview-text">
-                        Telephony agent awaiting activation. Click "Activate Telephony" to start.
-                    </div>
-                    <div style="font-size: 0.78rem; color: #ff77ee; margin-top: 6px; font-weight: 500;" id="call-clone-reply">
-                        KRONOS: Standing by for inbound calls, sir.
+                    <div class="card-title">📜 Chat History</div>
+                    <div style="display: flex; gap: 6px;">
+                        <button class="msg-action-btn" onclick="loadFullWebHistory()" title="Load full history into chat">Load All</button>
+                        <button class="msg-action-btn" onclick="clearWebHistory()" title="Clear saved history">🗑️ Clear</button>
                     </div>
                 </div>
-
-                <div class="btn-row" style="margin-top: 14px; gap: 8px; flex-wrap: wrap;">
-                    <a class="btn btn-secondary" href="/call" target="_blank" style="text-decoration: none;">
-                        🌐 Open Free Call Link
-                    </a>
-                    <button class="btn btn-secondary" onclick="activateTelephony()" id="btn-activate-telephony">
-                        🚀 Activate Twilio
-                    </button>
-                    <button class="btn btn-secondary" onclick="showMakeCallDialog()" id="btn-make-call" style="display:none;">
-                        📞 Make Call
-                    </button>
-                </div>
-
-                <!-- Make Call Dialog (hidden by default) -->
-                <div id="make-call-dialog" style="display:none; margin-top: 12px; padding: 12px; background: rgba(0,0,0,0.3); border-radius: 10px;">
-                    <div style="font-size: 0.8rem; color: var(--text-muted); margin-bottom: 8px;">Enter phone number (E.164 format):</div>
-                    <div style="display: flex; gap: 8px;">
-                        <input type="tel" id="outbound-phone" placeholder="+919876543210" 
-                            style="flex:1; background: rgba(255,255,255,0.08); border: 1px solid rgba(255,255,255,0.15); border-radius: 8px; padding: 8px 12px; color: white; font-size: 0.85rem;">
-                        <button class="btn btn-secondary" onclick="makeOutboundCall()" style="padding: 8px 16px;">Call</button>
-                    </div>
-                    <div id="call-result" style="font-size: 0.75rem; color: var(--cyan-neon); margin-top: 6px;"></div>
+                <div class="history-list" id="home-chat-history-list">
+                    <div style="font-size: 0.78rem; color: var(--text-muted);">No saved messages yet.</div>
                 </div>
             </div>
 
@@ -1062,6 +1082,90 @@
             </div>
         </div>
     </main>
+
+    <!-- Mini Robot View (Menu Bar) -->
+    <section id="view-robot" class="view-panel">
+        <div class="section-heading">🤖 Mini Robot Control</div>
+        <div class="section-sub">Hardware telemetry and physical actions for your ESP32 / Pi companion robot.</div>
+        <div class="card" style="max-width: 560px;">
+            <div class="card-header">
+                <div class="card-title">🤖 Mini Robot Status</div>
+                <div class="card-badge" id="badge-robot-mode">ESP32 / PI</div>
+            </div>
+            <div class="stat-grid">
+                <div class="stat-card">
+                    <div class="stat-label">Battery Level</div>
+                    <div class="stat-value"><span id="val-battery">94</span><span class="stat-unit">%</span></div>
+                </div>
+                <div class="stat-card">
+                    <div class="stat-label">Audio Bus Latency</div>
+                    <div class="stat-value">18<span class="stat-unit">ms</span></div>
+                </div>
+                <div class="stat-card">
+                    <div class="stat-label">VAD Engine</div>
+                    <div class="stat-value">RMS<span class="stat-unit">Adaptive</span></div>
+                </div>
+                <div class="stat-card">
+                    <div class="stat-label">Active Workers</div>
+                    <div class="stat-value">3<span class="stat-unit">threads</span></div>
+                </div>
+            </div>
+            <div class="card-title" style="margin-top: 14px; font-size: 0.8rem;">Physical Actions</div>
+            <div class="action-grid">
+                <button class="btn-action" onclick="triggerAction('nod')">🙂 Nod Head</button>
+                <button class="btn-action" onclick="triggerAction('blink')">💡 Blink LEDs</button>
+                <button class="btn-action" onclick="triggerAction('look_left')">👈 Look Left</button>
+                <button class="btn-action" onclick="triggerAction('look_right')">👉 Look Right</button>
+            </div>
+        </div>
+    </section>
+
+    <!-- Twilio Call Agent View (Menu Bar) -->
+    <section id="view-twilio" class="view-panel">
+        <div class="section-heading">📞 Twilio Call Agent</div>
+        <div class="section-sub">Manage Twilio inbound/outbound AI calls, ngrok tunnel, and free Web Call link.</div>
+        <div class="card" style="max-width: 600px;">
+            <div class="card-header">
+                <div class="card-title">📞 Telephony Call Agent</div>
+                <div class="card-badge" id="telephony-badge">OFFLINE</div>
+            </div>
+            <div class="call-card" id="call-card-box">
+                <div class="call-header">
+                    <div>
+                        <div class="caller-id" id="caller-name">No active calls</div>
+                        <div style="font-size: 0.72rem; color: var(--text-muted);">Twilio Inbound Stream</div>
+                    </div>
+                    <span class="call-status-badge" id="call-status">STANDBY</span>
+                </div>
+                <div style="font-size: 0.8rem; color: #cbd5e1; margin-top: 8px;" id="call-preview-text">
+                    Telephony agent awaiting activation. Click "Activate Twilio" to start.
+                </div>
+                <div style="font-size: 0.78rem; color: #ff77ee; margin-top: 6px; font-weight: 500;" id="call-clone-reply">
+                    KRONOS: Standing by for inbound calls, sir.
+                </div>
+            </div>
+            <div class="btn-row" style="margin-top: 14px; gap: 8px; flex-wrap: wrap;">
+                <a class="btn btn-secondary" href="/call" target="_blank" style="text-decoration: none;">
+                    🌐 Open Free Call Link
+                </a>
+                <button class="btn btn-secondary" onclick="activateTelephony()" id="btn-activate-telephony">
+                    🚀 Activate Twilio
+                </button>
+                <button class="btn btn-secondary" onclick="showMakeCallDialog()" id="btn-make-call" style="display:none;">
+                    📞 Make Call
+                </button>
+            </div>
+            <div id="make-call-dialog" style="display:none; margin-top: 12px; padding: 12px; background: rgba(0,0,0,0.3); border-radius: 10px;">
+                <div style="font-size: 0.8rem; color: var(--text-muted); margin-bottom: 8px;">Enter phone number (E.164 format):</div>
+                <div style="display: flex; gap: 8px;">
+                    <input type="tel" id="outbound-phone" placeholder="+919876543210"
+                        style="flex:1; background: rgba(255,255,255,0.08); border: 1px solid rgba(255,255,255,0.15); border-radius: 8px; padding: 8px 12px; color: white; font-size: 0.85rem;">
+                    <button class="btn btn-secondary" onclick="makeOutboundCall()" style="padding: 8px 16px;">Call</button>
+                </div>
+                <div id="call-result" style="font-size: 0.75rem; color: var(--cyan-neon); margin-top: 6px;"></div>
+            </div>
+        </div>
+    </section>
 
     <!-- Connections View -->
     <section id="view-connections" class="view-panel">
@@ -1770,13 +1874,246 @@
             sendToClone(text);
         }
 
-        function appendMessage(sender, text, returnBubble = false) {
+        const WEB_CHAT_HISTORY_KEY = 'kronos_web_chat_history';
+
+        function getWebChatHistory() {
+            try {
+                return JSON.parse(localStorage.getItem(WEB_CHAT_HISTORY_KEY) || '[]');
+            } catch (e) {
+                return [];
+            }
+        }
+
+        function saveWebChatTurn(sender, text) {
+            if (!text || !text.trim()) return;
+            const arr = getWebChatHistory();
+            arr.push({ sender, text, ts: Date.now() });
+            const trimmed = arr.slice(-80);
+            localStorage.setItem(WEB_CHAT_HISTORY_KEY, JSON.stringify(trimmed));
+            renderHomeChatHistory();
+        }
+
+        function renderHomeChatHistory() {
+            const listEl = document.getElementById('home-chat-history-list');
+            if (!listEl) return;
+            const arr = getWebChatHistory();
+            if (!arr.length) {
+                listEl.innerHTML = '<div style="font-size: 0.78rem; color: var(--text-muted);">No saved messages yet.</div>';
+                return;
+            }
+            listEl.innerHTML = '';
+            arr.slice(-15).reverse().forEach(item => {
+                const div = document.createElement('div');
+                div.className = 'history-item';
+                const timeStr = new Date(item.ts || Date.now()).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+                const who = item.sender === 'user' ? '👤 YOU' : '🤖 KRONOS';
+                const preview = (item.text || '').replace(/\s+/g, ' ').slice(0, 95);
+                div.innerHTML = `<div style="display:flex; justify-content:space-between; font-size:0.7rem; color:var(--cyan-neon); margin-bottom:3px;"><span>${who}</span><span style="color:var(--text-muted);">${timeStr}</span></div><div style="font-size:0.76rem; color:#e2e8f0;"></div>`;
+                div.querySelector('div:last-child').textContent = preview + ((item.text || '').length > 95 ? '…' : '');
+                div.onclick = () => {
+                    appendMessage(item.sender, item.text, false, false);
+                };
+                listEl.appendChild(div);
+            });
+        }
+
+        function loadFullWebHistory() {
+            const history = document.getElementById('terminal-history');
+            if (!history) return;
+            history.innerHTML = '';
+            const arr = getWebChatHistory();
+            arr.forEach(item => appendMessage(item.sender, item.text, false, false));
+        }
+
+        function clearWebHistory() {
+            localStorage.removeItem(WEB_CHAT_HISTORY_KEY);
+            renderHomeChatHistory();
+            const history = document.getElementById('terminal-history');
+            if (history) history.innerHTML = '';
+            appendMessage('clone', 'Chat history cleared, sir. Standing by.', false, false);
+        }
+
+        function copyTextVal(txt, btn) {
+            navigator.clipboard.writeText(txt).then(() => {
+                if (btn) {
+                    const old = btn.innerText;
+                    btn.innerText = '✅ Copied!';
+                    setTimeout(() => { btn.innerText = old; }, 1400);
+                }
+            }).catch(() => {});
+        }
+
+        function looksLikeEmailDraft(text) {
+            const lower = (text || '').toLowerCase();
+            const hasSubject = /^\s*subject\s*:/im.test(text || '');
+            const hasSalutation = /\b(dear |hi |hello |respected )/i.test(lower);
+            const hasSignOff = /\b(regards|sincerely|best|thank you|thanks,)/i.test(lower);
+            return hasSubject || (hasSalutation && hasSignOff);
+        }
+
+        function openSendEmailModal(draftText) {
+            const subMatch = (draftText || '').match(/^\s*subject\s*:\s*(.+)$/im);
+            const subjectVal = subMatch ? subMatch[1].trim() : '';
+            const bodyVal = subMatch ? draftText.replace(subMatch[0], '').trim() : (draftText || '').trim();
+
+            const overlay = document.createElement('div');
+            overlay.style.cssText = 'position:fixed;inset:0;background:rgba(0,0,0,0.75);z-index:9999;display:flex;align-items:center;justify-content:center;padding:16px;';
+            overlay.innerHTML = `
+                <div style="background:#0b1120;border:1px solid rgba(0,240,255,0.4);border-radius:14px;padding:18px;width:100%;max-width:480px;display:flex;flex-direction:column;gap:10px;">
+                    <div style="color:var(--cyan-neon);font-weight:700;font-size:0.95rem;">📧 Send Email Draft</div>
+                    <input id="modal-email-to" type="email" placeholder="Recipient email (e.g. hr@company.com)" style="background:#050811;border:1px solid rgba(255,255,255,0.15);color:#fff;padding:8px 10px;border-radius:8px;font-size:0.84rem;" />
+                    <input id="modal-email-sub" type="text" placeholder="Subject" style="background:#050811;border:1px solid rgba(255,255,255,0.15);color:#fff;padding:8px 10px;border-radius:8px;font-size:0.84rem;" />
+                    <textarea id="modal-email-body" rows="7" style="background:#050811;border:1px solid rgba(255,255,255,0.15);color:#fff;padding:8px 10px;border-radius:8px;font-size:0.82rem;resize:vertical;"></textarea>
+                    <div id="modal-email-status" style="font-size:0.76rem;color:var(--cyan-neon);"></div>
+                    <div style="display:flex;gap:8px;justify-content:flex-end;">
+                        <button id="modal-email-cancel" class="msg-action-btn">Cancel</button>
+                        <button id="modal-email-send" class="msg-action-btn primary">🚀 Send Now</button>
+                    </div>
+                </div>`;
+            document.body.appendChild(overlay);
+            overlay.querySelector('#modal-email-sub').value = subjectVal;
+            overlay.querySelector('#modal-email-body').value = bodyVal;
+            overlay.querySelector('#modal-email-cancel').onclick = () => overlay.remove();
+            overlay.querySelector('#modal-email-send').onclick = async () => {
+                const to = overlay.querySelector('#modal-email-to').value.trim();
+                const subject = overlay.querySelector('#modal-email-sub').value.trim() || 'Message from Krushna';
+                const body = overlay.querySelector('#modal-email-body').value.trim();
+                const st = overlay.querySelector('#modal-email-status');
+                if (!to || !to.includes('@')) {
+                    st.innerText = 'Please enter a valid recipient email.';
+                    return;
+                }
+                st.innerText = 'Sending...';
+                try {
+                    const r = await authFetch('/api/chat/send-email', {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify({ to, subject, body })
+                    });
+                    const d = await r.json().catch(() => ({}));
+                    if (r.ok) {
+                        st.innerText = d.message || 'Email sent!';
+                        appendMessage('clone', `✅ Email sent to ${to}: "${subject}"`);
+                        setTimeout(() => overlay.remove(), 900);
+                    } else {
+                        st.innerText = d.detail || 'Failed to send email.';
+                    }
+                } catch (e) {
+                    st.innerText = 'Error: ' + e.message;
+                }
+            };
+        }
+
+        function renderRichCloneBubble(bubble, text) {
+            bubble.innerHTML = '';
+            bubble.dataset.rawText = text;
+            const contentWrap = document.createElement('div');
+            const codeRe = /```([a-zA-Z0-9_+-]*)\n([\s\S]*?)```/g;
+            let lastIdx = 0;
+            let m;
+            while ((m = codeRe.exec(text)) !== null) {
+                const prose = text.slice(lastIdx, m.index).trim();
+                if (prose) {
+                    const p = document.createElement('div');
+                    p.style.whiteSpace = 'pre-wrap';
+                    p.textContent = prose;
+                    contentWrap.appendChild(p);
+                }
+                const lang = m[1] || 'code';
+                const codeStr = m[2].replace(/\n$/, '');
+                const wrap = document.createElement('div');
+                wrap.className = 'code-block-wrap';
+                const hdr = document.createElement('div');
+                hdr.className = 'code-block-header';
+                const lbl = document.createElement('span');
+                lbl.textContent = lang.toUpperCase() + ' (Editable)';
+                const copyBtn = document.createElement('button');
+                copyBtn.className = 'msg-action-btn';
+                copyBtn.textContent = '📋 Copy Code';
+                const ta = document.createElement('textarea');
+                ta.className = 'code-editor';
+                ta.value = codeStr;
+                copyBtn.onclick = () => copyTextVal(ta.value, copyBtn);
+                hdr.appendChild(lbl);
+                hdr.appendChild(copyBtn);
+                wrap.appendChild(hdr);
+                wrap.appendChild(ta);
+                contentWrap.appendChild(wrap);
+                lastIdx = codeRe.lastIndex;
+            }
+            const tail = text.slice(lastIdx).trim();
+            if (tail) {
+                const p = document.createElement('div');
+                p.style.whiteSpace = 'pre-wrap';
+                p.textContent = tail;
+                contentWrap.appendChild(p);
+            }
+
+            const inlineEditor = document.createElement('textarea');
+            inlineEditor.className = 'msg-inline-editor';
+            inlineEditor.style.display = 'none';
+            inlineEditor.value = text;
+
+            bubble.appendChild(contentWrap);
+            bubble.appendChild(inlineEditor);
+
+            const actions = document.createElement('div');
+            actions.className = 'msg-actions';
+
+            const btnCopy = document.createElement('button');
+            btnCopy.className = 'msg-action-btn';
+            btnCopy.textContent = '📋 Copy';
+            btnCopy.onclick = () => {
+                const val = inlineEditor.style.display !== 'none' ? inlineEditor.value : (bubble.dataset.rawText || text);
+                copyTextVal(val, btnCopy);
+            };
+            actions.appendChild(btnCopy);
+
+            const btnEdit = document.createElement('button');
+            btnEdit.className = 'msg-action-btn';
+            btnEdit.textContent = '✏️ Edit';
+            btnEdit.onclick = () => {
+                if (inlineEditor.style.display === 'none') {
+                    inlineEditor.value = bubble.dataset.rawText || text;
+                    contentWrap.style.display = 'none';
+                    inlineEditor.style.display = 'block';
+                    btnEdit.textContent = '✅ Save';
+                } else {
+                    const updated = inlineEditor.value;
+                    inlineEditor.style.display = 'none';
+                    renderRichCloneBubble(bubble, updated);
+                }
+            };
+            actions.appendChild(btnEdit);
+
+            if (looksLikeEmailDraft(text)) {
+                const btnSend = document.createElement('button');
+                btnSend.className = 'msg-action-btn primary';
+                btnSend.textContent = '🚀 Send Email';
+                btnSend.onclick = () => {
+                    const val = inlineEditor.style.display !== 'none' ? inlineEditor.value : (bubble.dataset.rawText || text);
+                    openSendEmailModal(val);
+                };
+                actions.appendChild(btnSend);
+            }
+
+            bubble.appendChild(actions);
+        }
+
+        function appendMessage(sender, text, returnBubble = false, persist = true) {
+            if (persist && !returnBubble) {
+                saveWebChatTurn(sender, text);
+            }
             const history = document.getElementById('terminal-history');
             const msgDiv = document.createElement('div');
             msgDiv.className = `terminal-msg ${sender}`;
             const bubble = document.createElement('div');
             bubble.className = 'bubble';
-            bubble.textContent = text;
+            if (sender === 'clone' && !returnBubble) {
+                renderRichCloneBubble(bubble, text);
+            } else {
+                bubble.textContent = text;
+            }
             const senderSpan = document.createElement('span');
             senderSpan.className = 'sender';
             senderSpan.textContent = sender === 'user' ? '👤 YOU' : '🤖 KRONOS CLONE';
@@ -1839,8 +2176,9 @@
                                         history.scrollTop = history.scrollHeight;
                                     }
                                     if (parsed.done) {
-                                        bubble.textContent = fullReply;
                                         bubble.classList.remove('streaming');
+                                        renderRichCloneBubble(bubble, fullReply);
+                                        saveWebChatTurn('clone', fullReply);
                                         speakAloud(fullReply);
                                     }
                                 } catch(e) {}
@@ -1851,14 +2189,16 @@
                     // Fallback to normal fetch
                     const data = await resp.json().catch(() => ({}));
                     fullReply = data.reply || `Understood, sir: "${query}".`;
-                    bubble.textContent = fullReply;
                     bubble.classList.remove('streaming');
+                    renderRichCloneBubble(bubble, fullReply);
+                    saveWebChatTurn('clone', fullReply);
                     speakAloud(fullReply);
                 }
             } catch (err) {
                 fullReply = `I am at your service, sir. However, I encountered a brief delay processing that request. Please try again shortly.`;
-                bubble.textContent = fullReply;
                 bubble.classList.remove('streaming');
+                renderRichCloneBubble(bubble, fullReply);
+                saveWebChatTurn('clone', fullReply);
                 speakAloud(fullReply);
             } finally {
                 setTimeout(() => {
@@ -2123,11 +2463,15 @@
         function switchView(viewName) {
             const views = {
                 dashboard: document.getElementById('view-dashboard'),
+                robot: document.getElementById('view-robot'),
+                twilio: document.getElementById('view-twilio'),
                 connections: document.getElementById('view-connections'),
                 settings: document.getElementById('view-settings'),
             };
             const navs = {
                 dashboard: document.getElementById('nav-dashboard'),
+                robot: document.getElementById('nav-robot'),
+                twilio: document.getElementById('nav-twilio'),
                 connections: document.getElementById('nav-connections'),
                 settings: document.getElementById('nav-settings'),
             };
@@ -2146,6 +2490,11 @@
             if (viewName === 'connections') loadConnections();
             if (viewName === 'settings') loadSettings();
         }
+
+        // Initialize Home Screen Chat History on load
+        window.addEventListener('DOMContentLoaded', () => {
+            renderHomeChatHistory();
+        });
 
         function setPill(id, connected, labelOn = 'CONNECTED', labelOff = 'OFFLINE') {
             const el = document.getElementById(id);
