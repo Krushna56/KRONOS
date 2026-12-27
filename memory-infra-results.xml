@@ -1,0 +1,1 @@
+<?xml version="1.0" encoding="utf-8"?><testsuites name="pytest tests"><testsuite name="pytest" errors="0" failures="0" skipped="0" tests="1" time="7.654" timestamp="2026-12-27T22:36:02.582362+05:30" hostname="DESKTOP-MA4P22U"><testcase classname="tests.test_memory_infrastructure" name="test_real_postgres_pgvector_and_redis_integration" time="2.989" /></testsuite></testsuites>
