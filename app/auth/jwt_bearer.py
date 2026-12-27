@@ -8,6 +8,7 @@ from app.db.models.user import User
 from app.db.session import get_db
 
 oauth2_scheme = OAuth2PasswordBearer(tokenUrl="/api/auth/login")
+oauth2_scheme_optional = OAuth2PasswordBearer(tokenUrl="/api/auth/login", auto_error=False)
 
 
 async def get_current_user(
@@ -30,3 +31,20 @@ async def get_current_user(
         raise credentials_exception
 
     return user
+
+
+async def get_optional_current_user(
+    token: str | None = Depends(oauth2_scheme_optional),
+    db: AsyncSession = Depends(get_db),
+) -> User | None:
+    """Resolve authenticated user when Bearer token is present, otherwise return None."""
+    if not token:
+        return None
+    username = decode_access_token(token)
+    if username is None:
+        return None
+    try:
+        result = await db.execute(select(User).where(User.username == username))
+        return result.scalars().first()
+    except Exception:
+        return None
