@@ -102,8 +102,8 @@ class CloneEngine:
                 "Quiet mode engaged, sir."
             ]
             reply = random.choice(options)
-            self._add_to_history("user", incoming_message)
-            self._add_to_history("model", reply)
+            self._add_to_history("user", incoming_message, channel=channel, user_id=user_id)
+            self._add_to_history("model", reply, channel=channel, user_id=user_id)
             return reply
 
         # Check for calendar/schedule intents
@@ -125,8 +125,8 @@ class CloneEngine:
             from app.services.calendar_service import try_handle_calendar_command
             cal_reply = await try_handle_calendar_command(incoming_message)
             if cal_reply:
-                self._add_to_history("user", incoming_message, channel=channel)
-                self._add_to_history("model", cal_reply, channel=channel)
+                self._add_to_history("user", incoming_message, channel=channel, user_id=user_id)
+                self._add_to_history("model", cal_reply, channel=channel, user_id=user_id)
                 return cal_reply
         except Exception as ex:
             logger.warning(f"Failed to handle calendar command: {ex}")
@@ -136,8 +136,8 @@ class CloneEngine:
             from app.services.screen_assist_service import try_handle_screen_command
             screen_reply = await try_handle_screen_command(incoming_message)
             if screen_reply:
-                self._add_to_history("user", incoming_message, channel=channel)
-                self._add_to_history("model", screen_reply, channel=channel)
+                self._add_to_history("user", incoming_message, channel=channel, user_id=user_id)
+                self._add_to_history("model", screen_reply, channel=channel, user_id=user_id)
                 return screen_reply
         except Exception as ex:
             logger.warning(f"Failed to handle screen command: {ex}")
@@ -147,8 +147,8 @@ class CloneEngine:
             from app.services.system_automation_service import try_handle_system_command
             sys_reply = await try_handle_system_command(incoming_message)
             if sys_reply:
-                self._add_to_history("user", incoming_message, channel=channel)
-                self._add_to_history("model", sys_reply, channel=channel)
+                self._add_to_history("user", incoming_message, channel=channel, user_id=user_id)
+                self._add_to_history("model", sys_reply, channel=channel, user_id=user_id)
                 return sys_reply
         except Exception as ex:
             logger.warning(f"Failed to handle system command: {ex}")
@@ -158,8 +158,8 @@ class CloneEngine:
             from app.services.whatsapp_service import try_handle_whatsapp
             wa_reply = await try_handle_whatsapp(incoming_message)
             if wa_reply:
-                self._add_to_history("user", incoming_message, channel=channel)
-                self._add_to_history("model", wa_reply, channel=channel)
+                self._add_to_history("user", incoming_message, channel=channel, user_id=user_id)
+                self._add_to_history("model", wa_reply, channel=channel, user_id=user_id)
                 return wa_reply
         except Exception as ex:
             logger.warning(f"Failed to handle WhatsApp intent: {ex}")
@@ -169,8 +169,8 @@ class CloneEngine:
             from app.services.gmail_service import try_handle_send_email
             send_reply = await try_handle_send_email(incoming_message)
             if send_reply:
-                self._add_to_history("user", incoming_message, channel=channel)
-                self._add_to_history("model", send_reply, channel=channel)
+                self._add_to_history("user", incoming_message, channel=channel, user_id=user_id)
+                self._add_to_history("model", send_reply, channel=channel, user_id=user_id)
                 return send_reply
         except Exception as ex:
             logger.warning(f"Failed to handle Gmail send intent: {ex}")
@@ -218,7 +218,7 @@ class CloneEngine:
         groq_api_key = (getattr(settings, "GROQ_API_KEY", "") or os.getenv("GROQ_API_KEY", "")).strip()
         if groq_api_key:
             try:
-                reply = await self._call_groq(system_prompt, user_prompt, groq_api_key)
+                reply = await self._call_groq(system_prompt, user_prompt, groq_api_key, user_id=user_id, use_history=is_direct_user_channel)
                 if reply:
                     _record_if_direct(incoming_message, reply)
                     return reply
@@ -296,15 +296,19 @@ class CloneEngine:
             logger.warning(f"Gemini REST call failed: {e}")
         return None
 
-    async def _call_groq(self, system: str, user: str, api_key: str) -> Optional[str]:
+    async def _call_groq(
+        self, system: str, user: str, api_key: str, user_id: Optional[int] = None, use_history: bool = True
+    ) -> Optional[str]:
         url = "https://api.groq.com/openai/v1/chat/completions"
         headers = {"Authorization": f"Bearer {api_key}"}
         messages = [{"role": "system", "content": system}]
-        for h in self._history[-8:]:
-            role = "assistant" if h["role"] in ("model", "assistant") else "user"
-            messages.append({"role": role, "content": h["content"]})
-        if not messages or messages[-1]["role"] != "user":
-            messages.append({"role": "user", "content": user})
+        if use_history:
+            # Never read the process-wide compatibility history here: each account gets its own window.
+            history = get_conversation_memory(user_id).get_window()
+            for h in history[-8:]:
+                role = "assistant" if h["role"] in ("model", "assistant") else "user"
+                messages.append({"role": role, "content": h["content"]})
+        messages.append({"role": "user", "content": user})
         payload = {
             "model": "llama-3.3-70b-versatile",
             "messages": messages,
