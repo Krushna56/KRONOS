@@ -388,4 +388,99 @@ class KronosClient(private val context: Context) {
             "Network error: ${e.message}"
         }
     }
+
+    // --- Connections (Email + Browser Login) & Section-wise WhatsApp Logs ---
+    fun getLocalPlatformEmail(platform: String): String {
+        return prefs.getString("conn_email_${platform.lowercase()}", "") ?: ""
+    }
+
+    fun isLocalPlatformConnected(platform: String): Boolean {
+        return prefs.getBoolean("conn_on_${platform.lowercase()}", false)
+    }
+
+    suspend fun getConnectionsStatus(): JSONObject? = withContext(Dispatchers.IO) {
+        val base = serverUrl
+        if (base.isBlank()) return@withContext null
+        try {
+            val req = Request.Builder().url("$base/api/connections/status").get().build()
+            http.newCall(req).execute().use { resp ->
+                if (!resp.isSuccessful) return@use null
+                JSONObject(resp.body?.string() ?: "{}")
+            }
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    suspend fun connectPlatformViaEmail(
+        platform: String,
+        email: String,
+        extra: Map<String, String> = emptyMap()
+    ): String = withContext(Dispatchers.IO) {
+        val key = platform.lowercase().trim()
+        val cleanEmail = email.trim()
+        prefs.edit()
+            .putString("conn_email_$key", cleanEmail)
+            .putBoolean("conn_on_$key", true)
+            .apply()
+
+        val base = serverUrl
+        if (base.isBlank()) {
+            return@withContext "Saved $platform ($cleanEmail) locally on phone!"
+        }
+        try {
+            val fields = JSONObject().put("email", cleanEmail).put("connected", true)
+            for ((k, v) in extra) {
+                if (v.isNotBlank()) fields.put(k, v.trim())
+            }
+            val payload = JSONObject().put("platform", key).put("fields", fields)
+            val req = Request.Builder()
+                .url("$base/api/connections/connect")
+                .post(payload.toString().toRequestBody("application/json".toMediaType()))
+                .build()
+            http.newCall(req).execute().use { resp ->
+                val raw = resp.body?.string() ?: "{}"
+                val json = try { JSONObject(raw) } catch (_: Exception) { JSONObject() }
+                if (resp.isSuccessful) {
+                    json.optString("message", "Connected $platform!")
+                } else {
+                    json.optString("detail", "Saved locally (Server HTTP ${resp.code})")
+                }
+            }
+        } catch (e: Exception) {
+            "Saved locally (Server offline)"
+        }
+    }
+
+    suspend fun disconnectPlatform(platform: String): String = withContext(Dispatchers.IO) {
+        val key = platform.lowercase().trim()
+        prefs.edit().remove("conn_email_$key").putBoolean("conn_on_$key", false).apply()
+        val base = serverUrl
+        if (base.isBlank()) return@withContext "Disconnected $platform."
+        try {
+            val req = Request.Builder()
+                .url("$base/api/connections/disconnect/$key")
+                .post("{}".toRequestBody("application/json".toMediaType()))
+                .build()
+            http.newCall(req).execute().use {
+                "Disconnected $platform."
+            }
+        } catch (_: Exception) {
+            "Disconnected locally."
+        }
+    }
+
+    suspend fun getWhatsAppLogs(): JSONObject = withContext(Dispatchers.IO) {
+        val base = serverUrl
+        if (base.isBlank()) return@withContext JSONObject()
+        try {
+            val req = Request.Builder().url("$base/api/whatsapp/logs").get().build()
+            http.newCall(req).execute().use { resp ->
+                if (!resp.isSuccessful) return@use JSONObject()
+                JSONObject(resp.body?.string() ?: "{}")
+            }
+        } catch (_: Exception) {
+            JSONObject()
+        }
+    }
 }

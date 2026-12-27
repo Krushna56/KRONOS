@@ -3,6 +3,7 @@ from fastapi import APIRouter
 
 from app.core.config import settings
 
+from fastapi import APIRouter
 
 redis_client = redis.from_url(
     settings.REDIS_URL,
