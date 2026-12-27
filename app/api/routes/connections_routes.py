@@ -25,6 +25,7 @@ PROJECT_ROOT = Path(__file__).resolve().parents[3]
 ENV_PATH = PROJECT_ROOT / ".env"
 DATA_DIR = PROJECT_ROOT / "data"
 JOB_PLATFORMS_PATH = DATA_DIR / "job_platforms.json"
+SOCIAL_PLATFORMS_PATH = DATA_DIR / "social_platforms.json"
 SETTINGS_PATH = DATA_DIR / "kronos_settings.json"
 
 DEFAULT_JOB_PLATFORMS = {
@@ -33,6 +34,15 @@ DEFAULT_JOB_PLATFORMS = {
     "indeed": {"name": "Indeed", "connected": False, "profile_url": "", "target_role": ""},
     "unstop": {"name": "Unstop", "connected": False, "profile_url": "", "target_role": ""},
     "wellfound": {"name": "Wellfound (AngelList)", "connected": False, "profile_url": "", "target_role": ""},
+    "glassdoor": {"name": "Glassdoor", "connected": False, "profile_url": "", "target_role": ""},
+    "internshala": {"name": "Internshala", "connected": False, "profile_url": "", "target_role": ""},
+}
+
+DEFAULT_SOCIAL_PLATFORMS = {
+    "instagram": {"name": "Instagram", "connected": False, "handle": "", "profile_url": ""},
+    "twitter_x": {"name": "X (Twitter)", "connected": False, "handle": "", "profile_url": ""},
+    "facebook": {"name": "Facebook", "connected": False, "handle": "", "profile_url": ""},
+    "reddit": {"name": "Reddit", "connected": False, "handle": "", "profile_url": ""},
 }
 
 DEFAULT_APP_SETTINGS = {
@@ -190,6 +200,17 @@ async def get_connections_status():
     gmail_agent = agent_manager.get("gmail")
 
     job_platforms = _load_json(JOB_PLATFORMS_PATH, DEFAULT_JOB_PLATFORMS)
+    for k, v in DEFAULT_JOB_PLATFORMS.items():
+        if k not in job_platforms:
+            job_platforms[k] = dict(v)
+
+    social_platforms = _load_json(SOCIAL_PLATFORMS_PATH, DEFAULT_SOCIAL_PLATFORMS)
+    for k, v in DEFAULT_SOCIAL_PLATFORMS.items():
+        if k not in social_platforms:
+            social_platforms[k] = dict(v)
+
+    github_token = (os.getenv("GITHUB_TOKEN") or getattr(settings, "GITHUB_TOKEN", "") or "").strip()
+    github_user = (os.getenv("GITHUB_USERNAME") or "").strip()
 
     return {
         "whatsapp": {
@@ -220,6 +241,11 @@ async def get_connections_status():
         "calendar": {
             "connected": cal_ready,
         },
+        "github": {
+            "connected": _is_real_secret(github_token),
+            "username": github_user,
+        },
+        "social_platforms": social_platforms,
         "job_platforms": job_platforms,
     }
 
@@ -272,6 +298,17 @@ async def connect_platform(req: PlatformConnectRequest):
         _upsert_env_vars(updates)
         return {"status": "ok", "platform": "smtp", "message": "SMTP email settings saved."}
 
+    if p == "github":
+        _upsert_env_vars({"GITHUB_TOKEN": "", "GITHUB_USERNAME": ""})
+        return {"status": "disconnected", "platform": "github"}
+
+    if p in DEFAULT_SOCIAL_PLATFORMS:
+        social_cfg = _load_json(SOCIAL_PLATFORMS_PATH, DEFAULT_SOCIAL_PLATFORMS)
+        if p in social_cfg:
+            social_cfg[p]["connected"] = False
+            _save_json(SOCIAL_PLATFORMS_PATH, social_cfg)
+        return {"status": "disconnected", "platform": p}
+
     if p in DEFAULT_JOB_PLATFORMS:
         jobs_cfg = _load_json(JOB_PLATFORMS_PATH, DEFAULT_JOB_PLATFORMS)
         entry = dict(jobs_cfg.get(p, DEFAULT_JOB_PLATFORMS[p]))
@@ -302,6 +339,17 @@ async def disconnect_platform(platform: str):
         if agent:
             await agent.disconnect()
         return {"status": "disconnected", "platform": "linkedin"}
+
+    if p == "github":
+        _upsert_env_vars({"GITHUB_TOKEN": "", "GITHUB_USERNAME": ""})
+        return {"status": "disconnected", "platform": "github"}
+
+    if p in DEFAULT_SOCIAL_PLATFORMS:
+        social_cfg = _load_json(SOCIAL_PLATFORMS_PATH, DEFAULT_SOCIAL_PLATFORMS)
+        if p in social_cfg:
+            social_cfg[p]["connected"] = False
+            _save_json(SOCIAL_PLATFORMS_PATH, social_cfg)
+        return {"status": "disconnected", "platform": p}
 
     if p in DEFAULT_JOB_PLATFORMS:
         jobs_cfg = _load_json(JOB_PLATFORMS_PATH, DEFAULT_JOB_PLATFORMS)

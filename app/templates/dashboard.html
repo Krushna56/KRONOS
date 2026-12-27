@@ -149,7 +149,7 @@
             max-width: 1700px;
             margin: 0 auto;
             display: grid;
-            grid-template-columns: 1fr 360px;
+            grid-template-columns: 1fr;
             gap: 18px;
             height: calc(100vh - 64px);
         }
@@ -1134,41 +1134,6 @@
                 </div>
             </div>
         </div>
-
-        <!-- RIGHT PANEL: Omnichannel Messages -->
-        <div style="display: flex; flex-direction: column; gap: 18px; min-height: 0; overflow-y: auto;">
-            <!-- Omnichannel Messages -->
-            <div class="card" style="flex: 1;">
-                <div class="card-header">
-                    <div class="card-title">📬 Omnichannel Feed</div>
-                    <div class="card-badge">LIVE SYNC</div>
-                </div>
-
-                <div class="channel-list">
-                    <div class="channel-item">
-                        <div class="channel-info">
-                            <div class="channel-icon" style="background: rgba(88, 101, 242, 0.2); color: #5865F2;">💬</div>
-                            <div>
-                                <div class="channel-name">Discord (@dev-server)</div>
-                                <div style="font-size: 0.72rem; color: var(--text-muted);">"Bhai PR merge kar diya?"</div>
-                            </div>
-                        </div>
-                        <div class="channel-time">2m ago</div>
-                    </div>
-
-                    <div class="channel-item">
-                        <div class="channel-info">
-                            <div class="channel-icon" style="background: rgba(234, 67, 53, 0.2); color: #EA4335;">✉️</div>
-                            <div>
-                                <div class="channel-name">Gmail (Recruiter Inquiry)</div>
-                                <div style="font-size: 0.72rem; color: var(--text-muted);">"Regarding the technical interview..."</div>
-                            </div>
-                        </div>
-                        <div class="channel-time">1h ago</div>
-                    </div>
-                </div>
-            </div>
-        </div>
     </main>
 
     <!-- Mini Robot View (Menu Bar) -->
@@ -1257,8 +1222,38 @@
 
     <!-- Connections View -->
     <section id="view-connections" class="view-panel">
-        <div class="section-heading">🔌 Platform Connections</div>
-        <div class="section-sub">Connect WhatsApp, Email, Discord, LinkedIn, Google Calendar, and Job Platforms directly to KRONOS.</div>
+        <div class="section-heading">🔌 Platform Connections &amp; Omnichannel Feed</div>
+        <div class="section-sub">Monitor your Omnichannel Feed and connect GitHub, Gmail, LinkedIn, WhatsApp, Discord, Google Calendar, Social Platforms, and Job Portals.</div>
+
+        <!-- Omnichannel Feed (moved from Mission Control) -->
+        <div class="card" style="margin-bottom: 24px;">
+            <div class="card-header">
+                <div class="card-title">📬 Omnichannel Feed</div>
+                <div class="card-badge">LIVE SYNC</div>
+            </div>
+            <div class="channel-list">
+                <div class="channel-item">
+                    <div class="channel-info">
+                        <div class="channel-icon" style="background: rgba(88, 101, 242, 0.2); color: #5865F2;">💬</div>
+                        <div>
+                            <div class="channel-name">Discord (@dev-server)</div>
+                            <div style="font-size: 0.72rem; color: var(--text-muted);">"Bhai PR merge kar diya?"</div>
+                        </div>
+                    </div>
+                    <div class="channel-time">2m ago</div>
+                </div>
+                <div class="channel-item">
+                    <div class="channel-info">
+                        <div class="channel-icon" style="background: rgba(234, 67, 53, 0.2); color: #EA4335;">✉️</div>
+                        <div>
+                            <div class="channel-name">Gmail (Recruiter Inquiry)</div>
+                            <div style="font-size: 0.72rem; color: var(--text-muted);">"Regarding the technical interview..."</div>
+                        </div>
+                    </div>
+                    <div class="channel-time">1h ago</div>
+                </div>
+            </div>
+        </div>
 
         <div class="connections-grid">
             <!-- WhatsApp -->
@@ -1352,7 +1347,31 @@
                 </div>
                 <div id="conn-linkedin-msg" style="font-size: 0.76rem; color: var(--cyan-neon); margin-top: 8px;"></div>
             </div>
+
+            <!-- GitHub -->
+            <div class="card">
+                <div class="card-header">
+                    <div class="card-title">🐙 GitHub</div>
+                    <span class="conn-pill off" id="conn-pill-github">OFFLINE</span>
+                </div>
+                <div style="font-size: 0.82rem; color: var(--text-muted);">
+                    Connect your GitHub username &amp; Personal Access Token for repo, PR, and issue automation.
+                </div>
+                <label class="conn-field-label">GitHub Username</label>
+                <input class="conn-input" id="github-user-input" placeholder="e.g. Krushna56">
+                <label class="conn-field-label">Personal Access Token (PAT)</label>
+                <input class="conn-input" type="password" id="github-token-input" placeholder="ghp_...">
+                <div class="btn-row" style="margin-top: 12px; gap: 8px;">
+                    <button class="btn btn-secondary" onclick="connectGitHub()">🔗 Connect GitHub</button>
+                    <button class="btn btn-secondary" onclick="disconnectPlatform('github')">Disconnect</button>
+                </div>
+                <div id="conn-github-msg" style="font-size: 0.76rem; color: var(--cyan-neon); margin-top: 8px;"></div>
+            </div>
         </div>
+
+        <div class="section-heading" style="margin-top: 32px;">🌐 Social Platforms</div>
+        <div class="section-sub">Connect your social handles so KRONOS can assist with DMs, posts, and updates.</div>
+        <div class="connections-grid" id="social-platforms-grid"></div>
 
         <div class="section-heading" style="margin-top: 32px;">🚀 Job Platforms</div>
         <div class="section-sub">Connect your job portals so KRONOS knows your target roles and profile links.</div>
@@ -2748,6 +2767,41 @@
                 if (li.connected) count++;
                 setPill('conn-pill-linkedin', li.connected, 'CONNECTED', li.token_configured ? 'TOKEN SAVED' : 'OFFLINE');
 
+                // GitHub
+                const gh = data.github || {};
+                if (gh.connected) count++;
+                setPill('conn-pill-github', gh.connected, 'CONNECTED', 'OFFLINE');
+                if (gh.username) document.getElementById('github-user-input').value = gh.username;
+
+                // Social platforms
+                const socialGrid = document.getElementById('social-platforms-grid');
+                const socials = data.social_platforms || {};
+                if (socialGrid) {
+                    socialGrid.innerHTML = '';
+                    Object.keys(socials).forEach(key => {
+                        const sp = socials[key];
+                        if (sp.connected) count++;
+                        const card = document.createElement('div');
+                        card.className = 'card';
+                        card.innerHTML = `
+                            <div class="card-header">
+                                <div class="card-title">${sp.name}</div>
+                                <span class="conn-pill ${sp.connected ? 'on' : 'off'}">${sp.connected ? 'CONNECTED' : 'NOT SET'}</span>
+                            </div>
+                            <label class="conn-field-label">Username / Handle</label>
+                            <input class="conn-input" id="sp-handle-${key}" value="${(sp.handle || '').replace(/"/g, '&quot;')}" placeholder="@username">
+                            <label class="conn-field-label">Profile URL</label>
+                            <input class="conn-input" id="sp-url-${key}" value="${(sp.profile_url || '').replace(/"/g, '&quot;')}" placeholder="https://...">
+                            <div class="btn-row" style="margin-top: 12px; gap: 8px;">
+                                <button class="btn btn-secondary" onclick="saveSocialPlatform('${key}')">🔗 Save & Connect</button>
+                                <button class="btn btn-secondary" onclick="disconnectPlatform('${key}')">Disconnect</button>
+                            </div>
+                            <div id="sp-msg-${key}" style="font-size: 0.75rem; color: var(--cyan-neon); margin-top: 6px;"></div>
+                        `;
+                        socialGrid.appendChild(card);
+                    });
+                }
+
                 // Job platforms
                 const jobsGrid = document.getElementById('job-platforms-grid');
                 const jobs = data.job_platforms || {};
@@ -2844,6 +2898,38 @@
             });
             const data = await res.json();
             msg.innerText = data.message || data.detail || 'Updated.';
+            loadConnections();
+        }
+
+        async function connectGitHub() {
+            const msg = document.getElementById('conn-github-msg');
+            const username = document.getElementById('github-user-input').value.trim();
+            const token = document.getElementById('github-token-input').value.trim();
+            const res = await authFetch('/api/connections/connect', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ platform: 'github', fields: { username, token } })
+            });
+            const data = await res.json();
+            msg.innerText = data.message || data.detail || 'Updated.';
+            loadConnections();
+        }
+
+        async function saveSocialPlatform(key) {
+            const res = await authFetch('/api/connections/connect', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({
+                    platform: key,
+                    fields: {
+                        handle: document.getElementById(`sp-handle-${key}`).value.trim(),
+                        profile_url: document.getElementById(`sp-url-${key}`).value.trim(),
+                        connected: true,
+                    }
+                })
+            });
+            const data = await res.json();
+            document.getElementById(`sp-msg-${key}`).innerText = data.message || 'Saved.';
             loadConnections();
         }
 
