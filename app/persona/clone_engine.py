@@ -214,11 +214,17 @@ class CloneEngine:
             except Exception as e:
                 logger.warning(f"Gemini LLM call failed: {e}")
 
-        # 2. Try Groq (Llama-3-70b) for ultra-fast generation — with history
+        # 2. Try Groq (Llama-3-70b) for ultra-fast generation — with user-scoped history
         groq_api_key = (getattr(settings, "GROQ_API_KEY", "") or os.getenv("GROQ_API_KEY", "")).strip()
         if groq_api_key:
             try:
-                reply = await self._call_groq(system_prompt, user_prompt, groq_api_key, user_id=user_id, use_history=is_direct_user_channel)
+                reply = await self._call_groq(
+                    system_prompt,
+                    user_prompt,
+                    groq_api_key,
+                    use_history=is_direct_user_channel,
+                    user_id=user_id,
+                )
                 if reply:
                     _record_if_direct(incoming_message, reply)
                     return reply

@@ -2,7 +2,6 @@ import redis.asyncio as redis
 from app.core.config import settings
 
 from fastapi import APIRouter
-from app.services.memory.redis_client import redis_client
 
 redis_client = redis.from_url(
     settings.REDIS_URL,
